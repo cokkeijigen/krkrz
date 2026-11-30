@@ -21,6 +21,11 @@
 #include "EventIntf.h"
 #include "ObjectList.h"
 
+#include <vector>
+
+// GPU quad 合成の quad 型 (visual/win32/GPUComposite.h で定義)
+struct TVPGPUQuad;
+
 
 
 
@@ -161,6 +166,27 @@ TJS_EXP_FUNC_DEF(tjs_uint32, TVPFromActualColor, (tjs_uint32 col));
 //---------------------------------------------------------------------------
 
 
+
+//---------------------------------------------------------------------------
+// GPU 合成用の亜像素平滑軸
+//---------------------------------------------------------------------------
+// 整数ステップの「px/表示フレーム速度」を推定し、ステップ間を等速で巡航する。
+// 表示フレーム (Show ごとに +1) を基準にすることで、合成が 1 フレームに 2 回
+// 走っても進み量が均等になる。
+struct tTVPGPUSmoothAxis
+{
+	float Pos;			//!< 連続化した位置
+	tjs_int Last;		//!< 直前の整数目標
+	float Vel;			//!< 推定速度 (px/表示フレーム)
+	int LastFrame;		//!< 前回処理した表示フレーム番号
+	// 直近 16 サンプルの回帰用履歴。階段の周期 (8 フレームに 1px 等) より
+	// 長くしないと傾きが 0 になり、補間が効かない
+	int HistX[16];
+	float HistY[16];
+	int HistHead;
+	int HistN;
+	bool Init;
+};
 
 //---------------------------------------------------------------------------
 // Plugin service functions
@@ -704,8 +730,13 @@ public:
 
 private:
 	bool ImageModified; // flag to know modification of layer image
+	bool SubpixelMotion; // GPU 合成で位置を亜像素連続化するか (既定 false)
 	tTVPRect ClipRect; // clipping rectangle
 public:
+	// opt-in 亜像素平滑: TJS の enableSubpixelMotion() を呼んだ層だけ連続化する。
+	// 既定の setPos は整数のまま (UI が漂わないように)
+	void SetSubpixelMotion(bool b) { SubpixelMotion = b; }
+	bool GetSubpixelMotion() const { return SubpixelMotion; }
 	void ResetClip();
 	void SetClip(tjs_int left, tjs_int top, tjs_int width, tjs_int height);
 	tjs_int GetClipLeft() const { return ClipRect.left; }
@@ -782,6 +813,11 @@ public:
 
 	bool GetImageModified() const { return ImageModified; }
 	void SetImageModified(bool b) { ImageModified = b; }
+
+	// GPU quad 合成: 自分以下のツリーを quad リストへ展開する。
+	// 展開不能な機能を含む場合は false (呼び出し側がフレーム全体を CPU へ戻す)
+	bool DrawGPUSubtree(std::vector<TVPGPUQuad> &quads,
+		float ax, float ay, tjs_int accOpacity, const tTVPRect &clip);
 
 
 	//------------------------------------------- interface to font object --
@@ -934,6 +970,12 @@ private:
 	tTVPScanLineProviderForBaseBitmap * SrcSLP; // source scan line provider
 
 	bool TransCompEventPrevented; // whether "onTransitionCompleted" event is prevented
+
+	// GPU 合成用の亜像素平滑の状態 (X/Y: 層の位置, IX/IY: 画像オフセット)
+	tTVPGPUSmoothAxis GPUSmoothX;
+	tTVPGPUSmoothAxis GPUSmoothY;
+	tTVPGPUSmoothAxis GPUSmoothIX;
+	tTVPGPUSmoothAxis GPUSmoothIY;
 
 public:
 	void StartTransition(const ttstr &name, bool withchildren,

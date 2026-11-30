@@ -2,6 +2,8 @@
 #include "tjsCommHead.h"
 
 #include <mmsystem.h>
+#include <stdio.h>
+#include <stdarg.h>
 
 #include "VSyncTimingThread.h"
 #include "WindowImpl.h"
@@ -9,6 +11,77 @@
 #include "UserEvent.h"
 #include "DebugIntf.h"
 #include "MsgIntf.h"
+#include "PresentDiag.h"
+
+//---------------------------------------------------------------------------
+// PresentDiag の実装
+//---------------------------------------------------------------------------
+// 環境変数 TVP_PRESENT_DIAG にパスが入っているときだけ記録する。
+// リングバッファに溜めておき、一定量ごとにまとめて追記する (毎行 fopen すると
+// それ自体が重くなり、計測対象の拍を乱す)。
+namespace PresentDiag
+{
+	static FILE * g_fp = NULL;
+	static bool g_init = false;
+	static char g_buf[8192];
+	static size_t g_used = 0;
+
+	static void InitOnce()
+	{
+		if(g_init) return;
+		g_init = true;
+		char path[560] = {0};
+		if(::GetEnvironmentVariableA("TVP_PRESENT_DIAG", path, 500) > 0 && path[0])
+		{
+			g_fp = fopen(path, "w");
+		}
+	}
+
+	static void FlushBuf()
+	{
+		if(!g_fp || g_used == 0) return;
+		fwrite(g_buf, 1, g_used, g_fp);
+		fflush(g_fp);
+		g_used = 0;
+	}
+
+	double NowMs()
+	{
+		static LARGE_INTEGER freq = {0};
+		static LARGE_INTEGER base = {0};
+		if(freq.QuadPart == 0)
+		{
+			QueryPerformanceFrequency(&freq);
+			QueryPerformanceCounter(&base);
+		}
+		LARGE_INTEGER now;
+		QueryPerformanceCounter(&now);
+		return (double)(now.QuadPart - base.QuadPart) * 1000.0 / (double)freq.QuadPart;
+	}
+
+	void Emit(const char* tag, double t_ms, const char* fmt, ...)
+	{
+		InitOnce();
+		if(!g_fp) return;
+
+		if(g_used > sizeof(g_buf) - 512) FlushBuf();
+
+		int n = _snprintf(g_buf + g_used, (int)(sizeof(g_buf) - g_used - 1),
+			"%s %.3f ", tag, t_ms);
+		if(n < 0) return;
+		g_used += (size_t)n;
+
+		va_list ap;
+		va_start(ap, fmt);
+		n = _vsnprintf(g_buf + g_used, (int)(sizeof(g_buf) - g_used - 1), fmt, ap);
+		va_end(ap);
+		if(n > 0) g_used += (size_t)n;
+
+		g_buf[g_used++] = '\n';
+		g_buf[g_used] = '\0';
+	}
+}
+//---------------------------------------------------------------------------
 
 //---------------------------------------------------------------------------
 tTVPVSyncTimingThread::tTVPVSyncTimingThread(tTJSNI_Window* owner)

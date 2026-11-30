@@ -63,6 +63,10 @@ public:
 	virtual void TJS_INTF_METHOD SetImeMode( class iTVPLayerManager* manager, tjs_int mode );
 	virtual void TJS_INTF_METHOD ResetImeMode( class iTVPLayerManager* manager );
 
+	// GPU quad 合成に対応しているか。既定は非対応 (false)。
+	// GPU 合成を行うプラットフォーム実装が override して true を返す
+	virtual bool TJS_INTF_METHOD GPUCompositeSupported();
+
 	// virtual iTJSDispatch2 * TJS_INTF_METHOD GetOwnerNoAddRef() const = 0;
 
 	// 以下は上述のメソッドがコールされた後に、実際に値を設定するために呼ばれる

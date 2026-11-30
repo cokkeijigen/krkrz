@@ -2101,6 +2101,12 @@ void TJS_INTF_METHOD tTJSNI_Window::ResetImeMode( class iTVPLayerManager* manage
 	if( DrawDevice ) DrawDevice->ResetImeMode(manager);
 }
 //---------------------------------------------------------------------------
+bool TJS_INTF_METHOD tTJSNI_Window::GPUCompositeSupported()
+{
+	// win32 の描画デバイスは GPU quad 合成に対応している
+	return true;
+}
+//---------------------------------------------------------------------------
 void tTJSNI_Window::OnTouchUp( tjs_real x, tjs_real y, tjs_real cx, tjs_real cy, tjs_uint32 id )
 {
 	tTJSNI_BaseWindow::OnTouchUp( x, y, cx, cy, id );

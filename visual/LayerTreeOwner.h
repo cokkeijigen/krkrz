@@ -41,6 +41,10 @@ public:
 	virtual void TJS_INTF_METHOD ResetImeMode( class iTVPLayerManager* manager ) = 0;
 
 	virtual iTJSDispatch2 * TJS_INTF_METHOD GetOwnerNoAddRef() const = 0;
+
+	// GPU quad 合成に対応しているか。false を返す実装では従来の CPU 合成のみ
+	// 行う (LayerIntf 側はこれを見て GPU 合成を試みるかどうかを決める)
+	virtual bool TJS_INTF_METHOD GPUCompositeSupported() = 0;
 	// LTO -> LayerManager/Layer
 	// LTO からの通知は必要要件ではない
 };

@@ -478,6 +478,9 @@ public: // for iTVPLayerTreeOwner
 	virtual void TJS_INTF_METHOD SetImeMode( class iTVPLayerManager* manager, tjs_int mode ); // mode == tTVPImeMode
 	virtual void TJS_INTF_METHOD ResetImeMode( class iTVPLayerManager* manager );
 
+	// win32 の BasicDrawDevice は GPU quad 合成に対応している
+	virtual bool TJS_INTF_METHOD GPUCompositeSupported();
+
 protected:
 };
 //---------------------------------------------------------------------------

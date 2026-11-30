@@ -178,6 +178,12 @@ void TJS_INTF_METHOD tTVPLayerTreeOwner::ResetImeMode( class iTVPLayerManager* m
 	}
 }
 
+// GPU quad 合成の既定実装。GPU 合成に対応するプラットフォーム (win32 の
+// WindowImpl) が override して true を返す。ここでは非対応として false
+bool TJS_INTF_METHOD tTVPLayerTreeOwner::GPUCompositeSupported() {
+	return false;
+}
+
 void tTVPLayerTreeOwner::FireClick(tjs_int x, tjs_int y) {
 	if(!TransformToPrimaryLayerManager(x, y)) return;
 	iTVPLayerManager * manager = GetLayerManagerAt(PrimaryLayerManagerIndex);
