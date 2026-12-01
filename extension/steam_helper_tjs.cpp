@@ -617,7 +617,7 @@ namespace steam_helper_tjs
 		}
 
 		std::string id{};
-		if (to_steam_achievement_id(*param[0], id))
+		if (steam_helper_tjs::to_steam_achievement_id(*param[0], id))
 		{
 			_result = helper.set_achievement(id.c_str()) ? 1 : 0;
 		}
@@ -646,7 +646,7 @@ namespace steam_helper_tjs
 		}
 
 		std::string id{};
-		if (to_steam_achievement_id(*param[0], id))
+		if (steam_helper_tjs::to_steam_achievement_id(*param[0], id))
 		{
 			_result = helper.clear_achievement(id.c_str()) ? 1 : 0;
 		}
@@ -737,7 +737,7 @@ namespace steam_helper_tjs
 		}
 
 		std::string id{};
-		if (to_steam_achievement_id(*param[0], id))
+		if (steam_helper_tjs::to_steam_achievement_id(*param[0], id))
 		{
 			const bool always
 			{
@@ -769,7 +769,7 @@ namespace steam_helper_tjs
 		}
 
 		std::string id{};
-		if (!to_steam_achievement_id(*param[0], id))
+		if (!steam_helper_tjs::to_steam_achievement_id(*param[0], id))
 		{
 			return TJS_S_OK;
 		}
@@ -785,7 +785,7 @@ namespace steam_helper_tjs
 			return TJS_S_OK;
 		}
 
-		iTJSDispatch2* const dict{ create_achievement_dict(state) };
+		iTJSDispatch2* const dict{ steam_helper_tjs::create_achievement_dict(state) };
 		if (dict == nullptr)
 		{
 			return TJS_S_OK;
@@ -859,7 +859,7 @@ namespace steam_helper_tjs
 
 		for (const steam_helper::achievement& state : helper.get_achievements(always))
 		{
-			iTJSDispatch2* const dic{ create_achievement_dict(&state) };
+			iTJSDispatch2* const dic{ steam_helper_tjs::create_achievement_dict(&state) };
 			if (dic == nullptr)
 			{
 				continue;
@@ -919,6 +919,7 @@ protected:
 
 tjs_uint32 tTJSNC_SteamHelper::ClassID = -1;
 
+// class SteamHelper;
 tTJSNC_SteamHelper::tTJSNC_SteamHelper() : inherited(TJS_W("SteamHelper"))
 {
 	TJS_BEGIN_NATIVE_MEMBERS(/*TJS class name*/SteamHelper)
@@ -926,66 +927,93 @@ tTJSNC_SteamHelper::tTJSNC_SteamHelper() : inherited(TJS_W("SteamHelper"))
 //----------------------------------------------------------------------
 	TJS_BEGIN_NATIVE_METHOD_DECL(/*func. name*/init)
 	{
+		/* function init() -> bool {} */
 		return steam_helper_tjs::init(result, numparams, param, objthis);
 	}
 	TJS_END_NATIVE_STATIC_METHOD_DECL(/*func. name*/init)
 //----------------------------------------------------------------------
 	TJS_BEGIN_NATIVE_METHOD_DECL(/*func. name*/setAchievement)
 	{
+		/* function setAchievement(id: string) -> integer:(1: success, 0: failed, -1: not exist) {}  */
 		return steam_helper_tjs::set_achievement(result, numparams, param, objthis);
 	}
 	TJS_END_NATIVE_STATIC_METHOD_DECL(/*func. name*/setAchievement)
 //----------------------------------------------------------------------
 	TJS_BEGIN_NATIVE_METHOD_DECL(/*func. name*/clearAchievement)
 	{
+		/* function clearAchievement(id: string) -> bool {}  */
 		return steam_helper_tjs::clear_achievement(result, numparams, param, objthis);
 	}
 	TJS_END_NATIVE_STATIC_METHOD_DECL(/*func. name*/clearAchievement)
 //----------------------------------------------------------------------
 	TJS_BEGIN_NATIVE_METHOD_DECL(/*func. name*/clearAchievements)
 	{
+		/* function clearAchievements() -> integer:(cleared count) {}  */
 		return steam_helper_tjs::clear_achievements(result, numparams, param, objthis);
 	}
 	TJS_END_NATIVE_STATIC_METHOD_DECL(/*func. name*/clearAchievements)
 //----------------------------------------------------------------------
 	TJS_BEGIN_NATIVE_METHOD_DECL(/*func. name*/currentAppId)
 	{
+		/* function currentAppId() -> integer {}  */
 		return steam_helper_tjs::current_app_id(result, numparams, param, objthis);
 	}
 	TJS_END_NATIVE_STATIC_METHOD_DECL(/*func. name*/currentAppId)
 //----------------------------------------------------------------------
 	TJS_BEGIN_NATIVE_METHOD_DECL(/*func. name*/restartAppIfNecessary)
 	{
+		/* function restartAppIfNecessary() -> bool {}  */
 		return steam_helper_tjs::restart_app_if_necessary(result, numparams, param, objthis);
 	}
 	TJS_END_NATIVE_STATIC_METHOD_DECL(/*func. name*/restartAppIfNecessary)
 //----------------------------------------------------------------------
 	TJS_BEGIN_NATIVE_METHOD_DECL(/*func. name*/queryAchievementState)
 	{
+		/* function queryAchievementState(id: string) -> integer:(1: achieved, 0: not achieved, -1: not exist) {}  */
 		return steam_helper_tjs::query_achievement_state(result, numparams, param, objthis);
 	}
 	TJS_END_NATIVE_STATIC_METHOD_DECL(/*func. name*/queryAchievementState)
 //----------------------------------------------------------------------
 	TJS_BEGIN_NATIVE_METHOD_DECL(/*func. name*/getAchievementInfo)
 	{
+		/* function getAchievementInfo(id: string) -> 
+		*  info: %[
+		*    name: string, 
+		*    display_name: string, 
+		*    description: string, 
+		*    hidden: bool, 
+		*    unlock_time: integer, 
+		*    achieved: bool
+		*  ] {}  */
 		return steam_helper_tjs::get_achievement_info(result, numparams, param, objthis);
 	}
 	TJS_END_NATIVE_STATIC_METHOD_DECL(/*func. name*/getAchievementInfo)
 //----------------------------------------------------------------------
 	TJS_BEGIN_NATIVE_METHOD_DECL(/*func. name*/getAchievements)
 	{
+		/* function getAchievements() -> array<
+		*  info: %[
+		*    name: string, 
+		*    display_name: string, 
+		*    description: string, 
+		*    hidden: bool, 
+		*    unlock_time: integer, 
+		*    achieved: bool
+		*  ]>{}  */
 		return steam_helper_tjs::get_achievements(result, numparams, param, objthis);
 	}
 	TJS_END_NATIVE_STATIC_METHOD_DECL(/*func. name*/getAchievements)
 //----------------------------------------------------------------------
 	TJS_BEGIN_NATIVE_METHOD_DECL(/*func. name*/countAchievements)
 	{
+		/* function countAchievements(achievedOnly: bool = true, always: bool = true) -> integer:(count, -1: error) {}  */
 		return steam_helper_tjs::count_achievements(result, numparams, param, objthis);
 	}
 	TJS_END_NATIVE_STATIC_METHOD_DECL(/*func. name*/countAchievements)
 //----------------------------------------------------------------------
 	TJS_BEGIN_NATIVE_METHOD_DECL(/*func. name*/triggerScreenshot)
 	{
+		/* function triggerScreenshot() -> bool {}  */
 		return steam_helper_tjs::trigger_screenshot(result, numparams, param, objthis);
 	}
 	TJS_END_NATIVE_STATIC_METHOD_DECL(/*func. name*/triggerScreenshot)
