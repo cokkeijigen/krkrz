@@ -1,7 +1,8 @@
 
 if(NOT EXISTS "${STEAMAPI_DIR}/sdk")
-    
-    set(STEAMWORKS_SDK "https://partner.steamgames.com/downloads/steamworks_sdk_165.zip")
+    # If unavailable: download from https://partner.steamgames.com/downloads/steamworks_sdk_165.zip
+    # and extract into steamapi/sdk.
+    set(STEAMWORKS_SDK "https://github.com/cokkeijigen/krkrz/releases/download/steamsdk165/steamworks_sdk_165.zip")
     set(STEAMWORKS_SDK_ZIP_FILE  "${SOURCE_ROOT}/temp.zip")
 
     message(STATUS "Steamworks SDK not found. Downloading...")
