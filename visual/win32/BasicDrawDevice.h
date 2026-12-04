@@ -15,6 +15,7 @@ class tTVPBasicDrawDevice : public tTVPDrawDevice
 {
 	typedef tTVPDrawDevice inherited;
 
+protected:
 	HWND TargetWindow;
 	bool IsMainWindow;
 	bool DrawUpdateRectangle;
@@ -74,9 +75,11 @@ class tTVPBasicDrawDevice : public tTVPDrawDevice
 	bool GPUFrameFailed;	//!< このフレームの GPU 合成が失敗 (CPU へフォールバック)
 
 public:
+	static bool (* GdiPresentHook)( tTVPBasicDrawDevice * dev );
+
 	tTVPBasicDrawDevice(); //!< コンストラクタ
 
-private:
+protected:
 	~tTVPBasicDrawDevice(); //!< デストラクタ
 
 	void InvalidateAll();

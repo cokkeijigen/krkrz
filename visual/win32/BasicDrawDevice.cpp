@@ -117,6 +117,7 @@ static double g_gpu_last_comp_time = 0.0;
 static void TVPGPUMarkCompositeTime() { g_gpu_last_comp_time = PresentDiag::NowMs(); }
 static double TVPGPULastCompositeTime() { return g_gpu_last_comp_time; }
 //---------------------------------------------------------------------------
+bool (* tTVPBasicDrawDevice::GdiPresentHook)( tTVPBasicDrawDevice * dev ) = nullptr;
 tTVPBasicDrawDevice::tTVPBasicDrawDevice()
 {
 	TVPInitBasicDrawDeviceOptions(); // read and initialize options
@@ -688,7 +689,6 @@ void TJS_INTF_METHOD tTVPBasicDrawDevice::NotifyLayerResize(iTVPLayerManager * m
 
 	BackBufferDirty = true;
 
-	// テクスチャを捨てて作り直す。
 	CreateTexture();
 }
 //---------------------------------------------------------------------------
@@ -696,16 +696,12 @@ void TJS_INTF_METHOD tTVPBasicDrawDevice::Show()
 {
 	if(!TargetWindow) return;
 
-	// GPU 合成は位置を実時間基準で進めるので、毎フレーム 1 回は合成する。
-	// ただし無条件に呼ぶとエンジン側の合成と重なり「4ms 後に 2 回目 →
-	// 12ms 空白」というムラが出て、動きがガタつく。直近の合成から
-	// 12ms 以上経っているときだけ補う
+	if( GdiPresentHook && GdiPresentHook( this ) ) return;
+
 	if(TVPGPUCompositeMode != 0 && !ShouldShow &&
 		PresentDiag::NowMs() - TVPGPULastCompositeTime() >= 12.0)
 		Update();
 #ifdef __HAS_STEAM_API__
-	// Steam overlay のフックは main window が実際に表示されてから行う
-	// (init 直後に起動オプション画面へ出さないため)。実処理はメインスレッドへ。
 	if( TVPSteamOverlayNeedsHook && IsMainWindow &&
 		TargetWindow && IsWindowVisible( TargetWindow ) ) {
 		TVPSteamOverlayNeedsHook = false;
@@ -716,8 +712,6 @@ void TJS_INTF_METHOD tTVPBasicDrawDevice::Show()
 	if(!Texture) return;
 	if(!Direct3DDevice) return;
 
-	// Steam オーバーレイは Present hook で合成するため、静止画でも
-	// 毎フレーム Present する必要がある (閉じる過程でも必要)。
 	#ifdef __HAS_STEAM_API__
 	const bool steamOverlayPresent = TVPSteamOverlayAvailable || TVPSteamOverlayActive;
 	#else
@@ -727,11 +721,9 @@ void TJS_INTF_METHOD tTVPBasicDrawDevice::Show()
 		return;
 	}
 
-	// このフレームでゲームが合成したかどうか (ShouldShow=true なら合成済み)
 	const bool gameRenderedThisFrame = ShouldShow;
 	ShouldShow = false;
 
-	// 静止画の強制 Present 前に Texture を再転送し、黒画面を防ぐ
 	if( steamOverlayPresent && !gameRenderedThisFrame ) {
 		RedrawBackBufferFromTexture();
 	}
@@ -739,9 +731,6 @@ void TJS_INTF_METHOD tTVPBasicDrawDevice::Show()
 	HRESULT hr = D3D_OK;
 	RECT client;
 	if( ::GetClientRect( TargetWindow, &client ) ) {
-		// 自己修復: バックバッファが「あるべきサイズ」(DecideD3DPresentParameters
-		// と同じ max(クライアント, DestRect) 式。 生のクライアント領域と比べると
-		// 永遠に一致せず毎フレーム再構築→描画凍結を起こす) と違えば作り直す
 		LONG expectW = client.right - client.left;
 		LONG expectH = client.bottom - client.top;
 		if( expectW < (LONG)DestRect.get_width()  ) expectW = (LONG)DestRect.get_width();
