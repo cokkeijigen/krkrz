@@ -218,6 +218,23 @@ windows-clang-x64-{release,debug,relwithdebinfo}
 
 > 无参数。触发 Steam 截图成功返回 `true`。
 
+#### `GDIWindow`
+
+> 继承自 `Window`，与 `Window` 的使用完全等价，但输出走 GDI（`BitBlt`）而非 D3D `Present`，避免 Steam 叠层合成到窗口上。
+>
+> 兼容写法：
+
+```tjs
+if(typeof global.GDIWindow == "undefined") { global.GDIWindow = void;}
+var _SetupWindow = global.GDIWindow ? GDIWindow : Window;
+
+class SetupWindow extends _SetupWindow {
+	function SetupWindow() {
+		global.GDIWindow ? GDIWindow() : Window();
+	}
+}
+```
+
 ## 兼容说明
 
 - `Storages.selectDirectory` 由插件 `fstat.dll` 提供（旧式对话框）。引擎自带的 `selectFolder` 可在 TJS 初始化阶段替换该实现；若引擎未提供，则继续沿用插件实现。
@@ -442,6 +459,23 @@ All APIs below live in `extension/` and are registered by the engine at startup;
 #### `SteamHelper.triggerScreenshot() -> bool`
 
 > No parameters. Returns `true` when the Steam screenshot was triggered.
+
+#### `GDIWindow`
+
+> Inherits from `Window` and is used exactly like it, but presents with GDI (`BitBlt`) instead of D3D `Present`, which keeps the Steam overlay off the window.
+>
+> Compatibility form:
+
+```tjs
+if(typeof global.GDIWindow == "undefined") { global.GDIWindow = void;}
+var _SetupWindow = global.GDIWindow ? GDIWindow : Window;
+
+class SetupWindow extends _SetupWindow {
+	function SetupWindow() {
+		global.GDIWindow ? GDIWindow() : Window();
+	}
+}
+```
 
 ## Compatibility notes
 
