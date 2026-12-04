@@ -712,19 +712,10 @@ void TJS_INTF_METHOD tTVPBasicDrawDevice::Show()
 	if(!Texture) return;
 	if(!Direct3DDevice) return;
 
-	#ifdef __HAS_STEAM_API__
-	const bool steamOverlayPresent = TVPSteamOverlayAvailable || TVPSteamOverlayActive;
-	#else
-	const bool steamOverlayPresent = false;	// 非 Steam ビルド (従来動作)
-	#endif
-	if(!ShouldShow && !steamOverlayPresent) {
-		return;
-	}
-
 	const bool gameRenderedThisFrame = ShouldShow;
 	ShouldShow = false;
 
-	if( steamOverlayPresent && !gameRenderedThisFrame ) {
+	if( !gameRenderedThisFrame ) {
 		RedrawBackBufferFromTexture();
 	}
 

@@ -5,7 +5,11 @@
 #include <d3d9.h>
 
 #include <set>
-#include <string>
+#include <map>
+#include <cstdint>
+#include <cstring>
+#include <immintrin.h>
+#include <intrin.h>
 
 #include "BasicDrawDevice.h"
 #include "WindowImpl.h"
@@ -17,12 +21,12 @@ namespace gdi_window
 	class device_access : public tTVPBasicDrawDevice
 	{
 	public:
-		inline auto target_window() noexcept -> HWND
+		inline auto target_window() const noexcept -> HWND
 		{
 			return this->TargetWindow;
 		}
 
-		inline auto should_show() noexcept -> bool
+		inline auto should_show() const noexcept -> bool
 		{
 			return this->ShouldShow;
 		}
@@ -32,17 +36,17 @@ namespace gdi_window
 			this->ShouldShow = value;
 		}
 
-		inline auto d3d_device() noexcept -> IDirect3DDevice9*
+		inline auto d3d_device() const noexcept -> IDirect3DDevice9*
 		{
 			return this->Direct3DDevice;
 		}
 
-		inline auto texture() noexcept -> IDirect3DTexture9*
+		inline auto texture() const noexcept -> IDirect3DTexture9*
 		{
 			return this->Texture;
 		}
 
-		inline auto present_params() noexcept -> const D3DPRESENT_PARAMETERS&
+		inline auto present_params() const noexcept -> const D3DPRESENT_PARAMETERS&
 		{
 			return this->D3dPP;
 		}
@@ -54,18 +58,88 @@ namespace gdi_window
 		}
 	};
 
-	static auto blit_to_window(const HWND window, const void* const bits, const int pitch,
-		const int width, const int height) noexcept -> void
+	struct device_cache
 	{
-		const bool is_invalid{ !window || width <= 0 || height <= 0 };
-		if (is_invalid)
+		IDirect3DSurface9* staging{};
+		HBITMAP dib{};
+		HDC memory_dc{};
+		void* dib_bits{};
+		int width{};
+		int height{};
+		D3DFORMAT format{};
+	};
+
+	static std::map<tTVPBasicDrawDevice*, gdi_window::device_cache> gdi_caches{};
+
+	struct simd_caps
+	{
+		bool sse2{};
+		bool avx {};
+	};
+
+	[[maybe_unused]] static const simd_caps cpu_simd{ []() noexcept
+	{
+		gdi_window::simd_caps caps{};
+
+		int info[4]{};
+		::__cpuid(info, 0);
+		if (info[0] < 1)
 		{
-			return;
+			return caps;
 		}
+
+		::__cpuid(info, 1);
+		caps.sse2 = (info[3] & (1 << 26)) != 0;
+
+		const bool has_osxsave{ (info[2] & (1 << 27)) != 0 };
+		const bool has_avx    { (info[2] & (1 << 28)) != 0 };
+		if (has_avx && has_osxsave)
+		{
+			const unsigned long long xcr0{ ::_xgetbv(0) };
+			caps.avx = (xcr0 & 0x6) == 0x6;
+		}
+
+		return caps;
+	}() };
+
+	static auto release_cache(gdi_window::device_cache& cache) noexcept -> void
+	{
+		if (cache.memory_dc)
+		{
+			::DeleteDC(cache.memory_dc);
+			cache.memory_dc = nullptr;
+		}
+		if (cache.dib)
+		{
+			::DeleteObject(cache.dib);
+			cache.dib = nullptr;
+		}
+		if (cache.staging)
+		{
+			cache.staging->Release();
+			cache.staging = nullptr;
+		}
+		cache.dib_bits = nullptr;
+		cache.width = 0;
+		cache.height = 0;
+	}
+
+	static auto ensure_cache(gdi_window::device_cache& cache, IDirect3DDevice9* const d3d, const HDC window_dc,
+		const int width, const int height, const D3DFORMAT format) noexcept -> bool
+	{
+		const bool has_objects{ cache.dib && cache.memory_dc && cache.staging && cache.dib_bits };
+		const bool has_size{ cache.width == width && cache.height == height && cache.format == format };
+		const bool usable{ has_objects && has_size };
+		if (usable)
+		{
+			return true;
+		}
+
+		gdi_window::release_cache(cache);
 
 		BITMAPINFO info
 		{
-			.bmiHeader =
+			.bmiHeader
 			{
 				.biSize        = sizeof(BITMAPINFOHEADER),
 				.biWidth       = width,
@@ -76,76 +150,60 @@ namespace gdi_window
 			}
 		};
 
-		const HDC window_dc{ ::GetDC(window) };
-		if (!window_dc)
+		cache.dib = ::CreateDIBSection
+		(
+			window_dc,
+			&info,
+			DIB_RGB_COLORS,
+			&cache.dib_bits,
+			nullptr,
+			0
+		);
+		if (!cache.dib || !cache.dib_bits)
 		{
-			return;
+			gdi_window::release_cache(cache);
+			return false;
 		}
 
-		void*  dib_bits{};
-		const HBITMAP dib
+		cache.memory_dc = ::CreateCompatibleDC(window_dc);
+		if (!cache.memory_dc)
 		{
-			::CreateDIBSection
-			(
-				window_dc,
-				&info,
-				DIB_RGB_COLORS,
-				&dib_bits,
-				nullptr,
-				0
-			)
-		};
-		const bool has_dib{ dib && dib_bits };
-		if (has_dib)
-		{
-			const int row_bytes{ width * 4 };
-			for (int y{}; y < height; y++)
-			{
-				auto  dst{ static_cast<unsigned char*>(dib_bits) + static_cast<size_t>(row_bytes) * y };
-				auto  src{ static_cast<const unsigned char*>(bits) + static_cast<size_t>(pitch) * y };
-				std::memcpy(dst, src, static_cast<size_t>(row_bytes));
-			}
-
-			const HDC memory_dc{ ::CreateCompatibleDC(window_dc) };
-			if (memory_dc)
-			{
-				const HGDIOBJ previous{ ::SelectObject(memory_dc, dib) };
-				::BitBlt
-				(
-					window_dc,
-					0,
-					0,
-					width,
-					height,
-					memory_dc,
-					0,
-					0,
-					SRCCOPY
-				);
-				::SelectObject(memory_dc, previous);
-				::DeleteDC(memory_dc);
-			}
-			::DeleteObject(dib);
+			gdi_window::release_cache(cache);
+			return false;
 		}
-		::ReleaseDC(window, window_dc);
+		::SelectObject(cache.memory_dc, cache.dib);
+
+		const HRESULT created = d3d->CreateOffscreenPlainSurface
+		(
+			width,
+			height,
+			format,
+			D3DPOOL_SYSTEMMEM,
+			&cache.staging,
+			nullptr
+		);
+		if (FAILED(created))
+		{
+			gdi_window::release_cache(cache);
+			return false;
+		}
+
+		cache.width = width;
+		cache.height = height;
+		cache.format = format;
+		return true;
 	}
 
 	static auto gdi_show(tTVPBasicDrawDevice* const device_pointer) noexcept -> bool
 	{
-		static bool reported{ false };
-		if (!reported)
-		{
-			reported = true;
-		}
-		const bool is_gdi_device{ gdi_devices.contains(device_pointer) };
-		if (!reported || false) { }
+		const bool is_gdi_device{ gdi_window::gdi_devices.contains(device_pointer) };
 		if (!is_gdi_device)
 		{
 			return false;
 		}
 
 		auto& device{ *static_cast<device_access*>(device_pointer) };
-		IDirect3DDevice9* d3d{ device.d3d_device() };
+		IDirect3DDevice9* const d3d{ device.d3d_device() };
 		const HWND window{ device.target_window() };
 		const bool is_ready{ d3d && window && device.texture() };
 		if (!is_ready)
@@ -192,35 +250,83 @@ namespace gdi_window
 		D3DSURFACE_DESC description{};
 		back_buffer->GetDesc(&description);
 
-		IDirect3DSurface9* system_surface{};
-		const HRESULT create_result = d3d->CreateOffscreenPlainSurface
+		const HDC window_dc{ ::GetDC(window) };
+		const bool has_dc{ window_dc != nullptr };
+		gdi_window::device_cache& cache{ gdi_window::gdi_caches[device_pointer] };
+		const bool has_cache{ has_dc && gdi_window::ensure_cache
 		(
-			description.Width,
-			description.Height,
-			description.Format,
-			D3DPOOL_SYSTEMMEM,
-			&system_surface,
-			nullptr
-		);
-		if (SUCCEEDED(create_result))
+			cache,
+			d3d,
+			window_dc,
+			width,
+			height,
+			description.Format
+		) };
+
+		const HRESULT read_back{ has_cache ? d3d->GetRenderTargetData(back_buffer, cache.staging) : E_FAIL };
+		if (SUCCEEDED(read_back))
 		{
-			if (SUCCEEDED(d3d->GetRenderTargetData(back_buffer, system_surface)))
+			D3DLOCKED_RECT locked{};
+			if (SUCCEEDED(cache.staging->LockRect(&locked, nullptr, D3DLOCK_READONLY)))
 			{
-				D3DLOCKED_RECT locked{};
-				if (SUCCEEDED(system_surface->LockRect(&locked, nullptr, D3DLOCK_READONLY)))
+				const size_t row_size{ static_cast<size_t>(width) * 4 };
+				const size_t pitch{ static_cast<size_t>(locked.Pitch) };
+				const auto dst_bits{ static_cast<unsigned char*>(cache.dib_bits) };
+				const auto src_bits{ static_cast<const unsigned char*>(locked.pBits) };
+
+				for (int y{}; y < height; y++)
 				{
-					gdi_window::blit_to_window
-					(
-						window,
-						locked.pBits,
-						static_cast<int>(locked.Pitch),
-						static_cast<int>(description.Width),
-						static_cast<int>(description.Height)
-					);
-					system_surface->UnlockRect();
+					const auto dst_line{ dst_bits + row_size * y };
+					const auto src_line{ src_bits + pitch * y };
+					size_t offset{};
+					if (gdi_window::cpu_simd.avx)
+					{
+						for (; offset + 32 <= row_size; offset += 32)
+						{
+							_mm256_storeu_si256
+							(
+								reinterpret_cast<__m256i*>(dst_line + offset),
+								_mm256_loadu_si256(reinterpret_cast<const __m256i*>(src_line + offset))
+							);
+						}
+					}
+					if (gdi_window::cpu_simd.sse2)
+					{
+						for (; offset + 16 <= row_size; offset += 16)
+						{
+							_mm_storeu_si128
+							(
+								reinterpret_cast<__m128i*>(dst_line + offset),
+								_mm_loadu_si128(reinterpret_cast<const __m128i*>(src_line + offset))
+							);
+						}
+					}
+					if (offset < row_size)
+					{
+						std::memcpy(dst_line + offset, src_line + offset, row_size - offset);
+					}
 				}
+
+				cache.staging->UnlockRect();
+
+				::BitBlt
+				(
+					window_dc,
+					0,
+					0,
+					width,
+					height,
+					cache.memory_dc,
+					0,
+					0,
+					SRCCOPY
+				);
 			}
-			system_surface->Release();
+		}
+
+		if (has_dc)
+		{
+			::ReleaseDC(window, window_dc);
 		}
 		back_buffer->Release();
 		return true;
@@ -233,13 +339,13 @@ namespace gdi_window
 			return;
 		}
 
-		auto device{ dynamic_cast<tTVPBasicDrawDevice*>(window->GetDrawDevice()) };
+		const auto device{ dynamic_cast<tTVPBasicDrawDevice*>(window->GetDrawDevice()) };
 		if (!device)
 		{
 			return;
 		}
 
-		gdi_devices.insert(device);
+		gdi_window::gdi_devices.insert(device);
 		tTVPBasicDrawDevice::GdiPresentHook = &gdi_window::gdi_show;
 	}
 
@@ -285,19 +391,11 @@ namespace gdi_window
 				{
 					return TJS_E_BADPARAMCOUNT;
 				}
-				{
-					char name_buffer[256]{};
-					::WideCharToMultiByte(CP_UTF8, 0, param[1]->GetString(), -1, name_buffer, 255, nullptr, nullptr);
-					tTJSNI_Window* probe{};
-					const bool has{ TJS_SUCCEEDED(objthis->NativeInstanceSupport(TJS_NIS_GETINSTANCE,
-						tTJSNC_Window::ClassID, reinterpret_cast<iTJSNativeInstance**>(&probe))) && probe };
-				}
-
 				const bool is_set{ static_cast<tjs_int>(*param[0]) != 0 };
 				const ttstr name{ param[1]->GetString() };
-				iTJSDispatch2* property{ param[2]->AsObject() };
+				iTJSDispatch2* const property{ param[2]->AsObject() };
 
-				tTJSVariant window_value;
+				tTJSVariant window_value{};
 				if (!script_global || TJS_FAILED(script_global->PropGet(0, TJS_W("Window"),
 					nullptr, &window_value, script_global)))
 				{
@@ -308,7 +406,7 @@ namespace gdi_window
 					return TJS_S_OK;
 				}
 
-				iTJSDispatch2* base{ window_value.AsObjectNoAddRef() };
+				iTJSDispatch2* const base{ window_value.AsObjectNoAddRef() };
 				if (!base || !property)
 				{
 					if (result)
@@ -318,7 +416,7 @@ namespace gdi_window
 					return TJS_S_OK;
 				}
 
-				tTJSVariant value;
+				tTJSVariant value{};
 				tjs_error handled{ TJS_E_MEMBERNOTFOUND };
 				if (is_set)
 				{
