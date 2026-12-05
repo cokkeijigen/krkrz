@@ -1,4 +1,4 @@
-﻿{
+{
   "version": 3,
   "configurePresets": [
     {
@@ -23,14 +23,28 @@
       }
     },
     {
-      "name": "windows-msvc-x86-release",
-      "displayName": "Windows MSVC x86 Release",
-      "description": "Targeting Windows x32 with MSVC (Release)",
+      "name": "base-windows-msvc-x86",
+      "hidden": true,
       "inherits": "base-windows-msvc",
       "architecture": {
         "value": "x86",
         "strategy": "external"
-      },
+      }
+    },
+    {
+      "name": "base-windows-msvc-x64",
+      "hidden": true,
+      "inherits": "base-windows-msvc",
+      "architecture": {
+        "value": "x64",
+        "strategy": "external"
+      }
+    },
+    {
+      "name": "windows-msvc-x86-release",
+      "displayName": "Windows MSVC x86 Release",
+      "description": "Targeting Windows x32 with MSVC (Release)",
+      "inherits": "base-windows-msvc-x86",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Release"
       }
@@ -39,11 +53,7 @@
       "name": "windows-msvc-x86-debug",
       "displayName": "Windows MSVC x86 Debug",
       "description": "Targeting Windows x32 with MSVC (Debug)",
-      "inherits": "base-windows-msvc",
-      "architecture": {
-        "value": "x86",
-        "strategy": "external"
-      },
+      "inherits": "base-windows-msvc-x86",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug"
       }
@@ -52,11 +62,7 @@
       "name": "windows-msvc-x86-relwithdebinfo",
       "displayName": "Windows MSVC x86 RelWithDebInfo",
       "description": "Targeting Windows x32 with MSVC (RelWithDebInfo)",
-      "inherits": "base-windows-msvc",
-      "architecture": {
-        "value": "x86",
-        "strategy": "external"
-      },
+      "inherits": "base-windows-msvc-x86",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "RelWithDebInfo"
       }
@@ -65,11 +71,7 @@
       "name": "windows-msvc-x64-release",
       "displayName": "Windows MSVC x64 Release",
       "description": "Targeting Windows x64 with MSVC (Release)",
-      "inherits": "base-windows-msvc",
-      "architecture": {
-        "value": "x64",
-        "strategy": "external"
-      },
+      "inherits": "base-windows-msvc-x64",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Release"
       }
@@ -78,11 +80,7 @@
       "name": "windows-msvc-x64-debug",
       "displayName": "Windows MSVC x64 Debug",
       "description": "Targeting Windows x64 with MSVC (Debug)",
-      "inherits": "base-windows-msvc",
-      "architecture": {
-        "value": "x64",
-        "strategy": "external"
-      },
+      "inherits": "base-windows-msvc-x64",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug"
       }
@@ -91,11 +89,7 @@
       "name": "windows-msvc-x64-relwithdebinfo",
       "displayName": "Windows MSVC x64 RelWithDebInfo",
       "description": "Targeting Windows x64 with MSVC (RelWithDebInfo)",
-      "inherits": "base-windows-msvc",
-      "architecture": {
-        "value": "x64",
-        "strategy": "external"
-      },
+      "inherits": "base-windows-msvc-x64",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "RelWithDebInfo"
       }
