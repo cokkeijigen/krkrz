@@ -31,7 +31,9 @@
         "value": "x86",
         "strategy": "external"
       },
-      "cacheVariables": { "CMAKE_BUILD_TYPE": "Release" }
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release"
+      }
     },
     {
       "name": "windows-msvc-x86-debug",
@@ -42,7 +44,9 @@
         "value": "x86",
         "strategy": "external"
       },
-      "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug" }
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug"
+      }
     },
     {
       "name": "windows-msvc-x86-relwithdebinfo",
@@ -53,7 +57,9 @@
         "value": "x86",
         "strategy": "external"
       },
-      "cacheVariables": { "CMAKE_BUILD_TYPE": "RelWithDebInfo" }
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo"
+      }
     },
     {
       "name": "windows-msvc-x64-release",
@@ -64,7 +70,9 @@
         "value": "x64",
         "strategy": "external"
       },
-      "cacheVariables": { "CMAKE_BUILD_TYPE": "Release" }
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release"
+      }
     },
     {
       "name": "windows-msvc-x64-debug",
@@ -75,7 +83,9 @@
         "value": "x64",
         "strategy": "external"
       },
-      "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug" }
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug"
+      }
     },
     {
       "name": "windows-msvc-x64-relwithdebinfo",
@@ -86,7 +96,9 @@
         "value": "x64",
         "strategy": "external"
       },
-      "cacheVariables": { "CMAKE_BUILD_TYPE": "RelWithDebInfo" }
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo"
+      }
     },
     {
       "name": "base-windows-clang",
@@ -103,70 +115,84 @@
       }
     },
     {
-      "name": "windows-clang-x86-release",
-      "displayName": "Windows Clang x86 Release",
-      "description": "Targeting Windows x32 with Clang (Release)",
+      "name": "base-windows-clang-x86",
+      "hidden": true,
       "inherits": "base-windows-clang",
       "architecture": {
         "value": "x86",
         "strategy": "external"
       },
-      "cacheVariables": { "CMAKE_BUILD_TYPE": "Release" }
+      "cacheVariables": {
+        "CMAKE_C_COMPILER_TARGET": "i686-pc-windows-msvc",
+        "CMAKE_CXX_COMPILER_TARGET": "i686-pc-windows-msvc"
+      }
+    },
+    {
+      "name": "base-windows-clang-x64",
+      "hidden": true,
+      "inherits": "base-windows-clang",
+      "architecture": {
+        "value": "x64",
+        "strategy": "external"
+      },
+      "cacheVariables": {
+        "CMAKE_C_COMPILER_TARGET": "x86_64-pc-windows-msvc",
+        "CMAKE_CXX_COMPILER_TARGET": "x86_64-pc-windows-msvc"
+      }
+    },
+    {
+      "name": "windows-clang-x86-release",
+      "displayName": "Windows Clang x86 Release",
+      "description": "Targeting Windows x32 with Clang (Release)",
+      "inherits": "base-windows-clang-x86",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release"
+      }
     },
     {
       "name": "windows-clang-x86-debug",
       "displayName": "Windows Clang x86 Debug",
       "description": "Targeting Windows x32 with Clang (Debug)",
-      "inherits": "base-windows-clang",
-      "architecture": {
-        "value": "x86",
-        "strategy": "external"
-      },
-      "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug" }
+      "inherits": "base-windows-clang-x86",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug"
+      }
     },
     {
       "name": "windows-clang-x86-relwithdebinfo",
       "displayName": "Windows Clang x86 RelWithDebInfo",
       "description": "Targeting Windows x32 with Clang (RelWithDebInfo)",
-      "inherits": "base-windows-clang",
-      "architecture": {
-        "value": "x86",
-        "strategy": "external"
-      },
-      "cacheVariables": { "CMAKE_BUILD_TYPE": "RelWithDebInfo" }
+      "inherits": "base-windows-clang-x86",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo"
+      }
     },
     {
       "name": "windows-clang-x64-release",
       "displayName": "Windows Clang x64 Release",
       "description": "Targeting Windows x64 with Clang (Release)",
-      "inherits": "base-windows-clang",
-      "architecture": {
-        "value": "x64",
-        "strategy": "external"
-      },
-      "cacheVariables": { "CMAKE_BUILD_TYPE": "Release" }
+      "inherits": "base-windows-clang-x64",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release"
+      }
     },
     {
       "name": "windows-clang-x64-debug",
       "displayName": "Windows Clang x64 Debug",
       "description": "Targeting Windows x64 with Clang (Debug)",
-      "inherits": "base-windows-clang",
-      "architecture": {
-        "value": "x64",
-        "strategy": "external"
-      },
-      "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug" }
+      "inherits": "base-windows-clang-x64",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug"
+      }
     },
     {
       "name": "windows-clang-x64-relwithdebinfo",
       "displayName": "Windows Clang x64 RelWithDebInfo",
       "description": "Targeting Windows x64 with Clang (RelWithDebInfo)",
-      "inherits": "base-windows-clang",
-      "architecture": {
-        "value": "x64",
-        "strategy": "external"
-      },
-      "cacheVariables": { "CMAKE_BUILD_TYPE": "RelWithDebInfo" }
+      "inherits": "base-windows-clang-x64",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo"
+      }
     }
   ],
   "buildPresets": [
