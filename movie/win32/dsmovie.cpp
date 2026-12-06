@@ -79,7 +79,6 @@ tTVPDSMovie::~tTVPDSMovie()
 {
 	Shutdown = true;
 	ReleaseAll();
-	CoUninitialize();
 }
 //----------------------------------------------------------------------------
 //! @brief	  	参照カウンタのインクリメント

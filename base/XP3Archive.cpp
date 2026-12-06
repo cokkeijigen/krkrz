@@ -667,26 +667,66 @@ public:
 	void SetData(unsigned long outsize, tTJSBinaryStream *instream,
 		unsigned long insize)
 	{
-		// uncompress data
-		tjs_uint8 * indata = new tjs_uint8 [insize];
+		// uncompress data with streaming inflate to avoid holding the whole
+		// compressed segment in memory alongside the uncompressed buffer
+		Data = new tjs_uint8 [outsize];
+
+		const unsigned long chunk_size = 256 * 1024;
+		tjs_uint8 * indata = new tjs_uint8 [chunk_size];
+		z_stream zs;
+		memset(&zs, 0, sizeof(zs));
+
+		int result = inflateInit(&zs);
+		if(result != Z_OK)
+		{
+			delete [] indata;
+			delete [] Data; Data = NULL;
+			TVPThrowExceptionMessage(TVPUncompressionFailed);
+		}
+
+		unsigned long remaining = insize;
+		zs.next_out = (Bytef*)Data;
+		zs.avail_out = outsize;
+
 		try
 		{
-			instream->Read(indata, insize);
+			while(remaining > 0 && result != Z_STREAM_END)
+			{
+				unsigned long chunk = remaining > chunk_size ? chunk_size : remaining;
+				instream->Read(indata, chunk);
+				remaining -= chunk;
 
-			Data = new tjs_uint8 [outsize];
-			unsigned long destlen = outsize;
-			int result = uncompress( (unsigned char*)Data, &outsize,
-				(unsigned char*)indata, insize);
-			if(result != Z_OK || destlen != outsize)
+				zs.next_in = indata;
+				zs.avail_in = chunk;
+
+				while(zs.avail_in > 0 && zs.avail_out > 0)
+				{
+					result = inflate(&zs, Z_NO_FLUSH);
+					if(result != Z_OK && result != Z_STREAM_END) break;
+					if(result == Z_STREAM_END) break;
+				}
+				if(result != Z_OK && result != Z_STREAM_END) break;
+			}
+
+			if(result != Z_STREAM_END || zs.total_out != outsize)
+			{
+				inflateEnd(&zs);
+				delete [] indata;
+				delete [] Data; Data = NULL;
 				TVPThrowExceptionMessage(TVPUncompressionFailed);
+			}
+
+			inflateEnd(&zs);
+			delete [] indata;
 			Size = outsize;
 		}
 		catch(...)
 		{
+			inflateEnd(&zs);
 			delete [] indata;
+			delete [] Data; Data = NULL;
 			throw;
 		}
-		delete [] indata;
 	}
 
 	const tjs_uint8 * GetData() const { return Data; }

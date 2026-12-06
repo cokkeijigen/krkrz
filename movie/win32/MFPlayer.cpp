@@ -216,7 +216,6 @@ tTVPMFPlayer::~tTVPMFPlayer() {
 	Shutdown = true;
 	ReleaseAll();
 	MFShutdown();
-	CoUninitialize();
 }
 void __stdcall tTVPMFPlayer::AddRef(){
 	RefCount++;
