@@ -1,6 +1,7 @@
 
 #include <font_register.hpp>
 #include <windows.h>
+#include <xxhash.h>
 #include <algorithm>
 #include <unordered_map>
 #include <optional>
@@ -8,6 +9,7 @@
 #include <vector>
 #include <iostream>
 #include <limits>
+
 
 #ifdef min
 #undef min
@@ -25,10 +27,13 @@ namespace winfont
 		std::wstring name;
 		HANDLE     handle;
 	};
-	
-	static std::vector<entry> FONTS{};
-	static std::unordered_map<std::wstring, uint64_t> FONT_ALIAS{};
 
+	static std::vector<winfont::entry> registered_fonts{};
+	static std::unordered_map<std::wstring, uint64_t> registered_font_alias{};
+	
+	[[maybe_unused]] 
+	static struct _{ ~_() { winfont::unregister_private_font(); } } __cleanup__{};
+	
 	static auto strhash(std::wstring_view str) noexcept -> std::optional<uint64_t>
 	{
 		if (str.empty()) 
@@ -401,7 +406,7 @@ namespace winfont
 				break;
 			}
 		}
-		if (name_length == 0 || name_offset + name_length > data.size()) 
+		if(name_length == 0 || name_length > 65536u || name_offset > data.size() || data.size() - name_offset < name_length) 
 		{
 			return {};
 		}
@@ -410,16 +415,19 @@ namespace winfont
 	
 	static auto get_font_face_name(const std::wstring& font_path) -> std::wstring
 	{
-		const HANDLE hFile{ ::CreateFileW
-		(
-			font_path.c_str(),
-			GENERIC_READ,
-			FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-			nullptr,
-			OPEN_EXISTING,
-			FILE_ATTRIBUTE_NORMAL | FILE_FLAG_SEQUENTIAL_SCAN,
-			nullptr
-		)};
+		const HANDLE hFile
+		{
+			::CreateFileW
+			(
+				font_path.c_str(),
+				GENERIC_READ,
+				FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+				nullptr,
+				OPEN_EXISTING,
+				FILE_ATTRIBUTE_NORMAL | FILE_FLAG_SEQUENTIAL_SCAN,
+				nullptr
+			)
+		};
 
 		if (hFile == INVALID_HANDLE_VALUE) 
 		{
@@ -494,7 +502,22 @@ namespace winfont
 				break;
 			}
 		}
-		if (name_length == 0)
+		if (name_length == 0 || name_length > 65536u)
+		{
+			::CloseHandle(hFile);
+			return {};
+		}
+
+		LARGE_INTEGER file_size{};
+		if (!::GetFileSizeEx(hFile, &file_size))
+		{
+			::CloseHandle(hFile);
+			return {};
+		}
+
+		const uint64_t total_size{ static_cast<uint64_t>(file_size.QuadPart) };
+		const uint64_t table_offset{ name_offset };
+		if (table_offset > total_size || total_size - table_offset < name_length)
 		{
 			::CloseHandle(hFile);
 			return {};
@@ -547,27 +570,43 @@ namespace winfont
 			return 0;
 		}
 
-		const std::optional<uint64_t> name_hash{ winfont::strhash(face_name) };
-		if (!name_hash.has_value())
+		const fontid_t font_id{ ::XXH3_64bits(data.data(), data.size()) };
+		for (auto it = winfont::registered_fonts.begin(); it != winfont::registered_fonts.end();)
 		{
-			return 0;
+			if (it->fontid == font_id)
+			{
+				if(it->name != face_name) 
+				{
+					it++;
+					continue;
+				}
+
+				if(!alias.empty()) 
+				{
+					const auto index{ static_cast<uint64_t>(std::distance(winfont::registered_fonts.begin(), it)) };
+					winfont::registered_font_alias[std::wstring(alias)] = index;
+				}
+				return it->fontid;
+			}
+			it++;
 		}
 
 		DWORD font_count{ 0 };
-		const HANDLE handle{ ::AddFontMemResourceEx
-		(
-			data.data(),
-			static_cast<DWORD>(data.size()),
-			nullptr,
-			&font_count
-		)};
+		const HANDLE handle
+		{ 
+			::AddFontMemResourceEx
+			(
+				data.data(),
+				static_cast<DWORD>(data.size()),
+				nullptr,
+				&font_count
+			)
+		};
 
 		if (handle == nullptr)
 		{
 			return 0;
 		}
-
-		const fontid_t font_id{ name_hash.value() + reinterpret_cast<uint64_t>(handle)};
 
 		winfont::entry _entry
 		{
@@ -576,10 +615,10 @@ namespace winfont
 			.handle = handle,
 		};
 
-		winfont::FONTS.push_back(std::move(_entry));
+		winfont::registered_fonts.push_back(std::move(_entry));
 		if (!alias.empty())
 		{
-			winfont::FONT_ALIAS[std::wstring(alias)] = winfont::FONTS.size() - 1;
+			winfont::registered_font_alias[std::wstring(alias)] = winfont::registered_fonts.size() - 1;
 		}
 
 		return font_id;
@@ -608,12 +647,14 @@ namespace winfont
 		}
 
 		const fontid_t font_id{ file_hash.value() + name_hash.value() };
-		for (auto it = winfont::FONTS.begin(); it != winfont::FONTS.end();) 
+		for (auto it = winfont::registered_fonts.begin(); it != winfont::registered_fonts.end();) 
 		{
 			if (it->fontid == font_id) 
 			{
-				uint64_t index = std::distance(winfont::FONTS.begin(), it);
-				winfont::FONT_ALIAS[std::wstring(alias)] = index;
+				if (!alias.empty()) {
+					uint64_t index = std::distance(winfont::registered_fonts.begin(), it);
+					winfont::registered_font_alias[std::wstring(alias)] = index;
+				}
 				return font_id;
 			}
 			it++;
@@ -621,16 +662,19 @@ namespace winfont
 
 		if (as_memory)
 		{
-			const HANDLE hFile{ ::CreateFileW
-			(
-				font_path.c_str(),
-				GENERIC_READ,
-				FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-				nullptr,
-				OPEN_EXISTING,
-				FILE_ATTRIBUTE_NORMAL | FILE_FLAG_SEQUENTIAL_SCAN,
-				nullptr
-			)};
+			const HANDLE hFile
+			{ 
+				::CreateFileW
+				(
+					font_path.c_str(),
+					GENERIC_READ,
+					FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+					nullptr,
+					OPEN_EXISTING,
+					FILE_ATTRIBUTE_NORMAL | FILE_FLAG_SEQUENTIAL_SCAN,
+					nullptr
+				)
+			};
 
 			if (hFile == INVALID_HANDLE_VALUE)
 			{
@@ -668,13 +712,16 @@ namespace winfont
 			}
 
 			DWORD font_count{ 0 };
-			const HANDLE handle{ ::AddFontMemResourceEx
-			(
-				file_data.data(),
-				static_cast<DWORD>(file_data.size()),
-				nullptr,
-				&font_count
-			)};
+			const HANDLE handle
+			{ 
+				::AddFontMemResourceEx
+				(
+					file_data.data(),
+					static_cast<DWORD>(file_data.size()),
+					nullptr,
+					&font_count
+				)
+			};
 
 			if (handle == nullptr)
 			{
@@ -689,10 +736,10 @@ namespace winfont
 				.handle = handle,
 			};
 
-			winfont::FONTS.push_back(std::move(_entry));
+			winfont::registered_fonts.push_back(std::move(_entry));
 			if (!alias.empty())
 			{
-				winfont::FONT_ALIAS[std::wstring(alias)] = winfont::FONTS.size() - 1;
+				winfont::registered_font_alias[std::wstring(alias)] = winfont::registered_fonts.size() - 1;
 			}
 
 			return font_id;
@@ -713,14 +760,53 @@ namespace winfont
 				.handle = nullptr
 			};
 
-			winfont::FONTS.push_back(std::move(_entry));
+			winfont::registered_fonts.push_back(std::move(_entry));
 			if (!alias.empty())
 			{
-				winfont::FONT_ALIAS[std::wstring(alias)] = winfont::FONTS.size() - 1;
+				winfont::registered_font_alias[std::wstring(alias)] = winfont::registered_fonts.size() - 1;
 			}
 			
 			return font_id;
 		}
+	}
+
+	auto unregister_private_font(const std::wstring_view alias) noexcept -> int
+	{
+		if (alias.empty() || winfont::registered_font_alias.empty())
+		{
+			return -1;
+		}
+
+		const auto found{ winfont::registered_font_alias.find(std::wstring(alias)) };
+		if (found == winfont::registered_font_alias.end())
+		{
+			return -1;
+		}
+
+		const uint64_t removed_index{ found->second };
+		winfont::registered_font_alias.erase(found);
+
+		size_t ref_count{ 0 };
+		for (const auto& [_alias, _index] : winfont::registered_font_alias)
+		{
+			if (_index == removed_index)
+			{
+				++ref_count;
+			}
+		}
+
+		if (ref_count > 0)
+		{
+			return static_cast<int>(ref_count);
+		}
+
+		if(removed_index < winfont::registered_fonts.size())  
+		{
+			const fontid_t fontid{ winfont::registered_fonts[removed_index].fontid };
+			winfont::unregister_private_font(fontid);
+		}
+
+		return 0;
 	}
 
 	auto unregister_private_font(const fontid_t fontid) noexcept -> void
@@ -731,35 +817,35 @@ namespace winfont
 		}
 
 		uint64_t removed_index{ static_cast<uint64_t>(-1) };
-		if (!winfont::FONTS.empty())
+		if (!winfont::registered_fonts.empty())
 		{
-			for (size_t i = 0; i < winfont::FONTS.size(); ++i)
+			for (size_t i = 0; i < winfont::registered_fonts.size(); ++i)
 			{
-				if (winfont::FONTS[i].fontid == fontid)
+				if (winfont::registered_fonts[i].fontid == fontid)
 				{
-					if (winfont::FONTS[i].handle != nullptr)
+					if (winfont::registered_fonts[i].handle != nullptr)
 					{
-						::RemoveFontMemResourceEx(winfont::FONTS[i].handle);
+						::RemoveFontMemResourceEx(winfont::registered_fonts[i].handle);
 					}
 					else
 					{
-						::RemoveFontResourceExW(winfont::FONTS[i].path.c_str(), FR_PRIVATE, nullptr);
+						::RemoveFontResourceExW(winfont::registered_fonts[i].path.c_str(), FR_PRIVATE, nullptr);
 					}
 
 					removed_index = i;
-					winfont::FONTS.erase(winfont::FONTS.begin() + i);
+					winfont::registered_fonts.erase(winfont::registered_fonts.begin() + i);
 					break;
 				}
 			}
 		}
 
-		if (removed_index != static_cast<uint64_t>(-1) && !winfont::FONT_ALIAS.empty())
+		if (removed_index != static_cast<uint64_t>(-1) && !winfont::registered_font_alias.empty())
 		{
-			for (auto it = winfont::FONT_ALIAS.begin(); it != winfont::FONT_ALIAS.end(); )
+			for (auto it = winfont::registered_font_alias.begin(); it != winfont::registered_font_alias.end(); )
 			{
 				if (it->second == removed_index)
 				{
-					it = winfont::FONT_ALIAS.erase(it);
+					it = winfont::registered_font_alias.erase(it);
 				}
 				else if (it->second > removed_index)
 				{
@@ -776,14 +862,14 @@ namespace winfont
 
 	auto unregister_private_font() noexcept -> void 
 	{
-		if (!winfont::FONT_ALIAS.empty()) 
+		if (!winfont::registered_font_alias.empty()) 
 		{
-			winfont::FONT_ALIAS = {};
+			winfont::registered_font_alias = {};
 		}
 
-		if (!winfont::FONTS.empty())
+		if (!winfont::registered_fonts.empty())
 		{
-			for (const winfont::entry& e : winfont::FONTS)
+			for (const winfont::entry& e : winfont::registered_fonts)
 			{
 				if (e.handle != nullptr)
 				{
@@ -792,23 +878,23 @@ namespace winfont
 				}
 				::RemoveFontResourceExW(e.path.c_str(), FR_PRIVATE, nullptr);
 			}
-			winfont::FONTS = {};
+			winfont::registered_fonts = {};
 		}
 	}
 
 	auto get_private_font_name(std::wstring_view alias) noexcept -> std::wstring
 	{
-		if (!winfont::FONT_ALIAS.empty())
+		if (!alias.empty() && !winfont::registered_font_alias.empty())
 		{
-			for (const auto& [_alias, _index] : winfont::FONT_ALIAS) 
+			for (const auto& [_alias, _index] : winfont::registered_font_alias) 
 			{
 				if (_alias != alias) 
 				{
 					continue;
 				}
-				if (_index < winfont::FONTS.size()) 
+				if (_index < winfont::registered_fonts.size()) 
 				{
-					return winfont::FONTS[_index].name;
+					return winfont::registered_fonts[_index].name;
 				}
 				return {};
 			}
@@ -818,9 +904,9 @@ namespace winfont
 
 	auto get_private_font_name(const fontid_t fontid) noexcept -> std::wstring 
 	{
-		if (!winfont::FONTS.empty()) 
+		if (!winfont::registered_fonts.empty()) 
 		{
-			for (const winfont::entry& e : winfont::FONTS) 
+			for (const winfont::entry& e : winfont::registered_fonts) 
 			{
 				if (e.fontid == fontid) 
 				{
@@ -833,9 +919,9 @@ namespace winfont
 
 	auto get_private_font_path(const fontid_t fontid) noexcept -> std::wstring 
 	{
-		if (!winfont::FONTS.empty())
+		if (!winfont::registered_fonts.empty())
 		{
-			for (const winfont::entry& e : winfont::FONTS)
+			for (const winfont::entry& e : winfont::registered_fonts)
 			{
 				if (e.fontid == fontid)
 				{
@@ -848,17 +934,17 @@ namespace winfont
 
 	auto get_private_font_path(std::wstring_view alias) noexcept -> std::wstring 
 	{
-		if (!winfont::FONT_ALIAS.empty())
+		if (!winfont::registered_font_alias.empty())
 		{
-			for (const auto& [_alias, _index] : winfont::FONT_ALIAS)
+			for (const auto& [_alias, _index] : winfont::registered_font_alias)
 			{
 				if (_alias != alias)
 				{
 					continue;
 				}
-				if (_index < winfont::FONTS.size())
+				if (_index < winfont::registered_fonts.size())
 				{
-					return winfont::FONTS[_index].path;
+					return winfont::registered_fonts[_index].path;
 				}
 				return {};
 			}
@@ -868,17 +954,17 @@ namespace winfont
 
 	auto get_private_fontid(std::wstring_view alias) noexcept -> fontid_t 
 	{
-		if (!winfont::FONT_ALIAS.empty())
+		if (!winfont::registered_font_alias.empty())
 		{
-			for (const auto& [_alias, _index] : winfont::FONT_ALIAS)
+			for (const auto& [_alias, _index] : winfont::registered_font_alias)
 			{
 				if (_alias != alias)
 				{
 					continue;
 				}
-				if (_index < winfont::FONTS.size())
+				if (_index < winfont::registered_fonts.size())
 				{
-					return winfont::FONTS[_index].fontid;
+					return winfont::registered_fonts[_index].fontid;
 				}
 				return {};
 			}

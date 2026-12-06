@@ -333,6 +333,8 @@ set(C_CXX_SOURCES
 	"${SOURCE_ROOT}/extension/language_tjs.cpp"
 	"${SOURCE_ROOT}/extension/steam_helper_tjs.cpp"
 
+	"${SOURCE_ROOT}/extension/xxhash.c"
+
 )
 
 set(KRKRZ_INCLUDE_DIRECTORIES

@@ -4,67 +4,64 @@
 
 namespace font_register_tjs
 {
-	namespace temp_fonts
+	struct path_list : public std::vector<ttstr>
 	{
-		static std::vector<ttstr> list{};
-
-		static inline auto add(ttstr&& path) noexcept -> void
+		using std::vector<ttstr>::vector;
+		~path_list() noexcept
 		{
-			temp_fonts::list.push_back(std::move(path));
+			winfont::unregister_private_font();
+			this->remove_all();
 		}
 
-		static inline auto remove_last() noexcept -> void
+		auto add(ttstr&& path) noexcept -> void
 		{
-			if(temp_fonts::list.empty())
+			this->push_back(std::move(path));
+		}
+
+		auto remove_last() noexcept -> void
+		{
+			if (this->empty())
 			{
 				return;
 			}
-			::DeleteFileW(temp_fonts::list.back().c_str());
-			temp_fonts::list.pop_back();
+			::DeleteFileW(this->back().c_str());
+			this->pop_back();
 		}
 
-		static inline auto remove(std::wstring_view path) noexcept -> void
+		auto remove(std::wstring_view path) noexcept -> void
 		{
-			if (path.empty() || temp_fonts::list.empty())
+			if (path.empty() || this->empty())
 			{
 				return;
 			}
 
-			for (auto it = temp_fonts::list.begin(); it != temp_fonts::list.end(); it++)
+			for (auto it = this->begin(); it != this->end(); it++)
 			{
 				const std::wstring_view _path{ it->c_str(), static_cast<size_t>(it->length()) };
 				if (_path == path)
 				{
 					::DeleteFileW(it->c_str());
-					temp_fonts::list.erase(it);
+					this->erase(it);
 					return;
 				}
 			}
 		}
 
-		static inline auto remove_all()  noexcept -> void
+		auto remove_all() noexcept -> void
 		{
-			if (temp_fonts::list.empty())
+			if (this->empty())
 			{
 				return;
 			}
-			
-			for (const ttstr& file : temp_fonts::list)
+
+			for (const ttstr& file : *this)
 			{
 				::DeleteFileW(file.c_str());
 			}
-			temp_fonts::list.clear();
+			this->clear();
 		}
-	};
 
-	[[maybe_unused]] static struct destroy
-	{
-		~destroy() noexcept
-		{
-			winfont::unregister_private_font();
-			temp_fonts::remove_all();
-		}
-	}__unused__{};
+	} temp_path_list{};
 
 	/**
 	 * @param  fontid / alias
@@ -83,8 +80,10 @@ namespace font_register_tjs
 				{
 					const winfont::fontid_t fontid{ winfont::get_private_fontid(alias)     };
 					const std::wstring        path{ winfont::get_private_font_path(fontid) };
-					winfont::unregister_private_font(fontid);
-					temp_fonts::remove(path);
+					if (winfont::unregister_private_font(alias) <= 0)
+					{
+						font_register_tjs::temp_path_list.remove(path);
+					}
 				}
 				break;
 			}
@@ -94,7 +93,7 @@ namespace font_register_tjs
 				const std::wstring path{ winfont::get_private_font_path(fontid) };
 
 				winfont::unregister_private_font(winfont::fontid_t(fontid));
-				temp_fonts::remove(path);
+				font_register_tjs::temp_path_list.remove(path);
 				break;
 			}
 			};
@@ -102,7 +101,7 @@ namespace font_register_tjs
 		else
 		{
 			winfont::unregister_private_font();
-			temp_fonts::remove_all();
+			font_register_tjs::temp_path_list.remove_all();
 		}
 		return TJS_S_OK;
 	}
@@ -137,7 +136,8 @@ namespace font_register_tjs
 			}
 			else
 			{
-				if (numparams >= 3 && static_cast<tjs_int>(*param[2]))
+				const bool extract{ numparams >= 3 && static_cast<tjs_int>(*param[2]) };
+				if (extract)
 				{
 					IStream* const in{ ::TVPCreateIStream(filename, TJS_BS_READ) };
 					if (in != nullptr)
@@ -153,7 +153,7 @@ namespace font_register_tjs
 							FILE_ATTRIBUTE_NORMAL,
 							nullptr
 						)};
-
+						
 						if (hFile != INVALID_HANDLE_VALUE)
 						{
 							std::vector<uint8_t> buffer{};
@@ -186,9 +186,9 @@ namespace font_register_tjs
 
 						const std::wstring_view   file{ temp.c_str(), static_cast<size_t>(temp.length())   };
 						const winfont::fontid_t fontid{ winfont::register_private_font(file, false, alias) };
-						if (static_cast<tjs_int64>(*result) != 0) 
+						if (fontid != 0) 
 						{
-							temp_fonts::add(std::move(temp));
+							font_register_tjs::temp_path_list.add(std::move(temp));
 						}
 						else 
 						{

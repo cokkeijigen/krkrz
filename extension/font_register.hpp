@@ -14,6 +14,7 @@ namespace winfont
 	
 	extern auto unregister_private_font() noexcept -> void;
 	extern auto unregister_private_font(const fontid_t fontid) noexcept -> void;
+	extern auto unregister_private_font(const std::wstring_view alias) noexcept -> int;
 
 	extern auto get_private_font_name(const fontid_t   fontid) noexcept -> std::wstring;
 	extern auto get_private_font_name(std::wstring_view alias) noexcept -> std::wstring;
