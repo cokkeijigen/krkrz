@@ -103,9 +103,7 @@ namespace steam_helper_tjs
 		auto request_user_stats()        noexcept -> void;
 		auto sync_achievement(const char* id) const noexcept -> int;
 	};
-	#endif // __HAS_STEAM_API__
-
-	#ifdef __HAS_STEAM_API__
+	
 	steam_helper::steam_helper() noexcept
 	{
 	}
