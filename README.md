@@ -276,7 +276,7 @@ The Steam build additionally needs `extension/steamapi/sdk` (bundled, contains `
 ## Getting the sources
 
 ```bat
-git clone <repository-url> mykrkrz
+git clone https://github.com/cokkeijigen/krkrz mykrkrz
 cd mykrkrz
 git submodule update --init --recursive
 ```
