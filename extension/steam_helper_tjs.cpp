@@ -74,6 +74,7 @@ namespace steam_helper_tjs
 		auto get_achievement(const char* id, bool always) const noexcept -> const achievement*;
 
 		auto trigger_screenshot() const noexcept -> bool;
+		auto set_overlay_notification_position(const ENotificationPosition pos) const noexcept -> bool;
 
 		auto on_game_overlay_activated(GameOverlayActivated_t* param) -> void;
 		auto on_user_stats_received   (UserStatsReceived_t* param, bool io_failure) -> void;
@@ -497,6 +498,17 @@ namespace steam_helper_tjs
 		return true;
 	}
 
+	auto steam_helper::set_overlay_notification_position(const ::ENotificationPosition pos) const noexcept -> bool 
+	{
+		ISteamUtils* const utils{ ::SteamUtils() };
+		if (!this->m_steam_ready || utils == nullptr)
+		{
+			return false;
+		}
+		utils->SetOverlayNotificationPosition(pos);
+		return true;
+	}
+
 	static steam_helper helper{};
 
 	// caller releases the returned object
@@ -900,6 +912,40 @@ namespace steam_helper_tjs
 
 		return TJS_S_OK;
 	}
+
+	static auto TJS_INTF_METHOD set_overlay_notification_position(tTJSVariant* result, tjs_int numparams, tTJSVariant** param, iTJSDispatch2*) noexcept -> tjs_error
+	{
+		if (numparams < 1 || param == nullptr || param[0] == nullptr)
+		{
+			return TJS_E_BADPARAMCOUNT;
+		}
+		
+		bool _result{};
+
+		#ifdef __HAS_STEAM_API__
+		if(param[0]->Type() == tvtInteger) 
+		{
+			const auto pos{ static_cast<::ENotificationPosition>(static_cast<tjs_int>(*param[0])) };
+			const bool is_valid
+			{
+				pos == k_EPositionInvalid  || pos == k_EPositionTopLeft    ||
+				pos == k_EPositionTopRight || pos == k_EPositionBottomLeft ||
+				pos == k_EPositionBottomRight
+			};
+			if(is_valid) 
+			{
+				_result = helper.set_overlay_notification_position(pos);
+			}
+		}
+		#endif
+
+		if (result != nullptr)
+		{
+			*result = _result;
+		}
+
+		return TJS_S_OK;
+	}
 }
 
 //---------------------------------------------------------------------------
@@ -924,6 +970,111 @@ tTJSNC_SteamHelper::tTJSNC_SteamHelper() : inherited(TJS_W("SteamHelper"))
 {
 	TJS_BEGIN_NATIVE_MEMBERS(/*TJS class name*/SteamHelper)
 	TJS_DECL_EMPTY_FINALIZE_METHOD
+//----------------------------------------------------------------------
+	TJS_BEGIN_NATIVE_PROP_DECL(PositionInvalid)
+	{
+		TJS_BEGIN_NATIVE_PROP_GETTER
+		{
+			#ifdef __HAS_STEAM_API__
+			*result = static_cast<tjs_int>(::k_EPositionInvalid);
+			#else
+			*result = static_cast<tjs_int>(-1);
+			#endif
+			return TJS_S_OK;
+		}
+		TJS_END_NATIVE_PROP_GETTER
+
+		TJS_BEGIN_NATIVE_PROP_SETTER
+		{
+			return TJS_S_OK;
+		}
+		TJS_END_NATIVE_PROP_SETTER
+	}
+	TJS_END_NATIVE_STATIC_PROP_DECL(PositionInvalid)
+//----------------------------------------------------------------------
+	TJS_BEGIN_NATIVE_PROP_DECL(PositionTopLeft)
+	{
+		TJS_BEGIN_NATIVE_PROP_GETTER
+		{
+			#ifdef __HAS_STEAM_API__
+			*result = static_cast<tjs_int>(::k_EPositionTopLeft);
+			#else
+			*result = static_cast<tjs_int>(0);
+			#endif
+			return TJS_S_OK;
+		}
+		TJS_END_NATIVE_PROP_GETTER
+
+		TJS_BEGIN_NATIVE_PROP_SETTER
+		{
+			return TJS_S_OK;
+		}
+		TJS_END_NATIVE_PROP_SETTER
+	}
+	TJS_END_NATIVE_STATIC_PROP_DECL(PositionTopLeft)
+//----------------------------------------------------------------------
+	TJS_BEGIN_NATIVE_PROP_DECL(PositionTopRight)
+	{
+		TJS_BEGIN_NATIVE_PROP_GETTER
+		{
+			#ifdef __HAS_STEAM_API__
+			*result = static_cast<tjs_int>(::k_EPositionTopRight);
+			#else
+			*result = static_cast<tjs_int>(1);
+			#endif
+			return TJS_S_OK;
+		}
+		TJS_END_NATIVE_PROP_GETTER
+
+		TJS_BEGIN_NATIVE_PROP_SETTER
+		{
+			return TJS_S_OK;
+		}
+		TJS_END_NATIVE_PROP_SETTER
+	}
+	TJS_END_NATIVE_STATIC_PROP_DECL(PositionTopRight)
+//----------------------------------------------------------------------
+	TJS_BEGIN_NATIVE_PROP_DECL(PositionBottomLeft)
+	{
+		TJS_BEGIN_NATIVE_PROP_GETTER
+		{
+			#ifdef __HAS_STEAM_API__
+			*result = static_cast<tjs_int>(::k_EPositionBottomLeft);
+			#else
+			*result = static_cast<tjs_int>(2);
+			#endif
+			return TJS_S_OK;
+		}
+		TJS_END_NATIVE_PROP_GETTER
+
+		TJS_BEGIN_NATIVE_PROP_SETTER
+		{
+			return TJS_S_OK;
+		}
+		TJS_END_NATIVE_PROP_SETTER
+	}
+	TJS_END_NATIVE_STATIC_PROP_DECL(PositionBottomLeft)
+//----------------------------------------------------------------------
+	TJS_BEGIN_NATIVE_PROP_DECL(PositionBottomRight)
+	{
+		TJS_BEGIN_NATIVE_PROP_GETTER
+		{
+			#ifdef __HAS_STEAM_API__
+			*result = static_cast<tjs_int>(::k_EPositionBottomRight);
+			#else
+			*result = static_cast<tjs_int>(3);
+			#endif
+			return TJS_S_OK;
+		}
+		TJS_END_NATIVE_PROP_GETTER
+
+		TJS_BEGIN_NATIVE_PROP_SETTER
+		{
+			return TJS_S_OK;
+		}
+		TJS_END_NATIVE_PROP_SETTER
+	}
+	TJS_END_NATIVE_STATIC_PROP_DECL(PositionBottomRight)
 //----------------------------------------------------------------------
 	TJS_BEGIN_NATIVE_METHOD_DECL(/*func. name*/init)
 	{
@@ -1017,13 +1168,28 @@ tTJSNC_SteamHelper::tTJSNC_SteamHelper() : inherited(TJS_W("SteamHelper"))
 		return steam_helper_tjs::trigger_screenshot(result, numparams, param, objthis);
 	}
 	TJS_END_NATIVE_STATIC_METHOD_DECL(/*func. name*/triggerScreenshot)
+//----------------------------------------------------------------------
+	TJS_BEGIN_NATIVE_METHOD_DECL(/*func. name*/setOverlayNotificationPosition)
+	{
+		/* function setOverlayNotificationPosition(
+		*  pos: integer
+		*	(
+		*		PositionInvalid,
+		*		PositionTopLeft,
+		*		PositionTopRight,
+		*		PositionBottomLeft,
+		*		PositionBottomRight
+		*	)
+		* ) -> bool {}  */
+		return steam_helper_tjs::set_overlay_notification_position(result, numparams, param, objthis);
+	}
+	TJS_END_NATIVE_STATIC_METHOD_DECL(/*func. name*/setOverlayNotificationPosition)
 	TJS_END_NATIVE_MEMBERS
 }
 //---------------------------------------------------------------------------
 tTJSNativeInstance * tTJSNC_SteamHelper::CreateNativeInstance()
 {
 	TVPThrowExceptionMessage(TVPCannotCreateInstance);
-
 	return nullptr;
 }
 //---------------------------------------------------------------------------
