@@ -20,4 +20,10 @@ namespace font_register_tjs
 	extern auto TJS_INTF_METHOD get_private_font_name(tTJSVariant* result, tjs_int numparams, tTJSVariant** param, iTJSDispatch2*   objthis) noexcept -> tjs_error;
 }
 
+namespace storages_tjs
+{
+	extern auto TJS_INTF_METHOD select_folder(tTJSVariant* result, tjs_int numparams, tTJSVariant** param, iTJSDispatch2* objthis) noexcept -> tjs_error;
+	extern auto TJS_INTF_METHOD create_folders(tTJSVariant* result, tjs_int numparams, tTJSVariant** param, iTJSDispatch2* objthis) noexcept -> tjs_error;
+}
+
 #endif
