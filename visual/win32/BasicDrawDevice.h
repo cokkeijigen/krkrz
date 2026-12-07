@@ -12,6 +12,7 @@ class tTVPBasicDrawDevice : public tTVPDrawDevice
 {
 	typedef tTVPDrawDevice inherited;
 
+protected:
 	HWND TargetWindow;
 	bool IsMainWindow;
 	bool DrawUpdateRectangle;
@@ -35,9 +36,11 @@ class tTVPBasicDrawDevice : public tTVPDrawDevice
 	tjs_uint VsyncInterval;
 
 public:
+	static bool (* GDIPresentHook)( tTVPBasicDrawDevice * dev );
+
 	tTVPBasicDrawDevice(); //!< コンストラクタ
 
-private:
+protected:
 	~tTVPBasicDrawDevice(); //!< デストラクタ
 
 	void InvalidateAll();

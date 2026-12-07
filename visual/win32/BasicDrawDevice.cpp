@@ -92,6 +92,7 @@ static void TVPInitBasicDrawDeviceOptions()
 
 
 //---------------------------------------------------------------------------
+bool (* tTVPBasicDrawDevice::GDIPresentHook)( tTVPBasicDrawDevice * dev ) = nullptr;
 tTVPBasicDrawDevice::tTVPBasicDrawDevice()
 {
 	TVPInitBasicDrawDeviceOptions(); // read and initialize options
@@ -649,6 +650,9 @@ void TJS_INTF_METHOD tTVPBasicDrawDevice::NotifyLayerResize(iTVPLayerManager * m
 void TJS_INTF_METHOD tTVPBasicDrawDevice::Show()
 {
 	if(!TargetWindow) return;
+
+	if( GDIPresentHook && GDIPresentHook( this ) ) return;
+
 #ifdef __HAS_STEAM_API__
 	// Steam overlay のフックは main window が実際に表示されてから行う
 	// (init 直後に起動オプション画面へ出さないため)。実処理はメインスレッドへ。
