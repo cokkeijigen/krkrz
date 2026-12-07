@@ -218,6 +218,23 @@ windows-clang-x64-{release,debug,relwithdebinfo}
 
 > 无参数。触发 Steam 截图成功返回 `true`。
 
+#### `SteamHelper.setOverlayNotificationPosition(pos: int) -> bool`
+
+> 设置 Steam 叠层通知在窗口内的显示位置。
+> 成功返回 `true`；Steam 未就绪，或 `pos` 不是下列任一常量时返回 `false`。
+
+| 常量 | 值 |
+| --- | --- |
+| `SteamHelper.PositionInvalid` | `-1` |
+| `SteamHelper.PositionTopLeft` | `0` |
+| `SteamHelper.PositionTopRight` | `1` |
+| `SteamHelper.PositionBottomLeft` | `2` |
+| `SteamHelper.PositionBottomRight` | `3` |
+
+```tjs
+SteamHelper.setOverlayNotificationPosition(SteamHelper.PositionBottomRight);
+```
+
 #### `GDIWindow`
 
 > 继承自 `Window`，与 `Window` 的使用完全等价，但输出走 GDI（`BitBlt`）而非 D3D `Present`，避免 Steam 叠层合成到窗口上。
@@ -453,6 +470,23 @@ All APIs below live in `extension/` and are registered by the engine at startup;
 #### `SteamHelper.triggerScreenshot() -> bool`
 
 > No parameters. Returns `true` when the Steam screenshot was triggered.
+
+#### `SteamHelper.setOverlayNotificationPosition(pos: int) -> bool`
+
+> Sets where Steam overlay notifications appear in the window.
+> Returns `true` on success; `false` when Steam is not ready or `pos` is not one of the constants below.
+
+| Constant | Value |
+| --- | --- |
+| `SteamHelper.PositionInvalid` | `-1` |
+| `SteamHelper.PositionTopLeft` | `0` |
+| `SteamHelper.PositionTopRight` | `1` |
+| `SteamHelper.PositionBottomLeft` | `2` |
+| `SteamHelper.PositionBottomRight` | `3` |
+
+```tjs
+SteamHelper.setOverlayNotificationPosition(SteamHelper.PositionBottomRight);
+```
 
 #### `GDIWindow`
 
