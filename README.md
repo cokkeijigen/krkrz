@@ -142,9 +142,13 @@ windows-clang-x64-{release,debug,relwithdebinfo}
 
 `SteamHelper` 是全局类（`global.SteamHelper`），不可实例化，全部为静态方法。
 
-#### `SteamHelper.init() -> bool`
+#### `SteamHelper.init(appid: int = void) -> bool`
 
-> 无参数。SteamAPI 初始化成功返回 `true`。
+> | 参数 | 类型 | 说明 |
+> | --- | --- | --- |
+> | `appid` | `int` | 可选，正整数。进程内 `SteamAppId` 未设置时写入该值 |
+>
+> SteamAPI 初始化成功返回 `true`。`appid` 的作用等价于 `steam_appid.txt`，但不落盘。不会拉起 Steam 客户端，也不会重启进程；客户端未运行或初始化失败时返回 `false`。
 
 #### `SteamHelper.setAchievement(id: string) -> bool`
 
@@ -396,9 +400,13 @@ All APIs below live in `extension/` and are registered by the engine at startup;
 
 `SteamHelper` is a global class (`global.SteamHelper`). It cannot be instantiated; all members are static.
 
-#### `SteamHelper.init() -> bool`
+#### `SteamHelper.init(appid: int = void) -> bool`
 
-> No parameters. Returns `true` when SteamAPI initialization succeeded.
+> | Parameter | Type | Description |
+> | --- | --- | --- |
+> | `appid` | `int` | Optional positive integer; written to the process `SteamAppId` when it is not already set |
+>
+> Returns `true` when SteamAPI initialization succeeded. `appid` is equivalent to `steam_appid.txt`, but nothing is written to disk. Never launches the Steam client and never restarts the process; returns `false` when the client is unavailable or initialization fails.
 
 #### `SteamHelper.setAchievement(id: string) -> bool`
 
