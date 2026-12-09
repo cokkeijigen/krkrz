@@ -59,8 +59,8 @@ namespace steam_helper_tjs
 		steam_helper () noexcept;
 		~steam_helper() noexcept;
 
-		auto init_steam_early() noexcept -> bool;
-		auto init()  noexcept -> bool;
+		auto init_steam_early(::AppId_t appid = 0) noexcept -> bool;
+		auto init(::AppId_t appid = 0) noexcept -> bool;
 		auto destroy() noexcept -> void;
 
 		auto set_achievement  (const char* id) const noexcept -> bool;
@@ -146,7 +146,7 @@ namespace steam_helper_tjs
 		this->refresh_achievement_cache();
 	}
 
-	auto steam_helper::init_steam_early() noexcept -> bool
+	auto steam_helper::init_steam_early(::AppId_t appid) noexcept -> bool
 	{
 		if (this->m_steam_ready)
 		{
@@ -155,6 +155,16 @@ namespace steam_helper_tjs
 		if (this->m_steam_rejected)
 		{
 			return false;
+		}
+
+		if (appid != 0)
+		{
+			wchar_t buf[32]{};
+			if (::GetEnvironmentVariableW(L"SteamAppId", buf, _countof(buf)) == 0)
+			{
+				const ttstr idbuf{ tTJSVariant(static_cast<tjs_int64>(appid)) };
+				::SetEnvironmentVariableW(L"SteamAppId", idbuf.c_str());
+			}
 		}
 
 		this->m_stats_ready = false;
@@ -180,11 +190,11 @@ namespace steam_helper_tjs
 		return true;
 	}
 
-	auto steam_helper::init() noexcept -> bool
+	auto steam_helper::init(::AppId_t appid) noexcept -> bool
 	{
 		if (!this->m_steam_ready)
 		{
-			this->init_steam_early();
+			this->init_steam_early(appid);
 		}
 
 		if (this->m_steam_ready && !this->m_hooked)
@@ -596,12 +606,29 @@ namespace steam_helper_tjs
 
 	#endif // __HAS_STEAM_API__
 
-	static auto TJS_INTF_METHOD init(tTJSVariant* result, tjs_int, tTJSVariant**, iTJSDispatch2*) noexcept -> tjs_error
+	static auto TJS_INTF_METHOD init(tTJSVariant* result, tjs_int numparams, tTJSVariant** param, iTJSDispatch2*) noexcept -> tjs_error
 	{
 		#ifdef __HAS_STEAM_API__
+		::AppId_t appid{ 0 };
+
+		if (numparams >= 1 && param != nullptr && param[0] != nullptr)
+		{
+			if (param[0]->Type() != tvtInteger)
+			{
+				return TJS_E_INVALIDPARAM;
+			}
+
+			const tjs_int64 value{ static_cast<tjs_int64>(*param[0]) };
+			if (value <= 0 || value > 0xFFFFFFFFll)
+			{
+				return TJS_E_INVALIDPARAM;
+			}
+			appid = static_cast<::AppId_t>(value);
+		}
+
 		if (result != nullptr)
 		{
-			*result = helper.init();
+			*result = helper.init(appid);
 		}
 		#else
 		if (result != nullptr)
@@ -1076,7 +1103,7 @@ tTJSNC_SteamHelper::tTJSNC_SteamHelper() : inherited(TJS_W("SteamHelper"))
 //----------------------------------------------------------------------
 	TJS_BEGIN_NATIVE_METHOD_DECL(/*func. name*/init)
 	{
-		/* function init() -> bool {} */
+		/* function init(appid: integer = void) -> bool {} */
 		return steam_helper_tjs::init(result, numparams, param, objthis);
 	}
 	TJS_END_NATIVE_STATIC_METHOD_DECL(/*func. name*/init)
