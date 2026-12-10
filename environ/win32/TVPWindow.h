@@ -287,6 +287,9 @@ public:
 	virtual void OnEnable( bool enabled ) {}
 	virtual void OnEnterMenuLoop( bool entered ) {}
 	virtual void OnExitMenuLoop( bool isShortcutMenu ) {}
+	virtual void OnEnterSizeMove() {}
+	virtual void OnExitSizeMove() {}
+	virtual void OnModalLoopPump() {}
 	virtual void OnDeviceChange( UINT_PTR event, void *data ) {}
 	virtual void OnNonClientMouseDown( int button, UINT_PTR hittest, int x, int y ){}
 	virtual void OnMouseEnter() {}

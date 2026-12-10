@@ -101,6 +101,13 @@ private:
 	//-- drawdevice related
 	bool NextSetWindowHandleToDrawDevice;
 	tTVPRect LastSentDrawDeviceDestRect;
+	bool InSizeMoveLoop;
+	bool InMenuLoop;
+	DWORD ModalLoopLastMoveTick;
+	bool ModalLoopMoved;
+	void NotifyModalLoopWindowMoved();
+	void BeginModalLoopPump();
+	void EndModalLoopPump();
 	
 	//-- interface to plugin
 	tObjectList<tTVPMessageReceiverRecord> WindowMessageReceivers;
@@ -373,6 +380,9 @@ public:
 	virtual void OnMouseLeave();
 	virtual void OnEnterMenuLoop( bool entered );
 	virtual void OnExitMenuLoop( bool isShortcutMenu );
+	virtual void OnEnterSizeMove();
+	virtual void OnExitSizeMove();
+	virtual void OnModalLoopPump();
 	virtual void OnShow( UINT_PTR status );
 	virtual void OnHide( UINT_PTR status );
 

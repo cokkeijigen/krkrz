@@ -13,7 +13,8 @@
 #include "EventImpl.h"
 #include "WindowImpl.h"
 
-// Steam オーバーレイ (Shift+Tab) の状態 (extension/steam_helper_tjs.cpp が更新)。
+extern bool TVPIsWindowInSizeMove( HWND wnd );
+
 #include "steam_overlay_state.h"
 
 #include <d3d9.h>
@@ -22,8 +23,6 @@
 #include <vector>
 
 #ifdef __HAS_STEAM_API__
-// Steam overlay は SteamAPI_Init 以降に生成された D3D デバイスしかフックできない。
-// init 成功後に呼ばれ、既存デバイスを作り直してフック対象にする。
 static std::vector<tTVPBasicDrawDevice*>& TVPGetBasicDrawDeviceInstances() {
 	static std::vector<tTVPBasicDrawDevice*> instances;
 	return instances;
@@ -33,9 +32,6 @@ void TVPSteamOverlayHookDevices() {
 	tTVPBasicDrawDevice::RecreateForSteamOverlayHook();
 }
 
-// オーバーレイ表示中はビデオ子ウィンドウ (krmovie) を隠す。
-// 子ウィンドウは常にクライアント領域より手前に合成されるため、そのままだと
-// オーバーレイがビデオの裏に回って見えなくなる。閉じたら戻す。
 static BOOL CALLBACK TVPEnumVisibleChildProc( HWND hwnd, LPARAM lp ) {
 	std::vector<HWND>& v = *reinterpret_cast<std::vector<HWND>*>( lp );
 	// 復元対象は「表示中だったもの」だけ (元々隠れていたものは戻さない)
@@ -104,6 +100,10 @@ tTVPBasicDrawDevice::tTVPBasicDrawDevice()
 	Direct3DDevice = NULL;
 	Texture = NULL;
 	ShouldShow = false;
+	TextureFilled = false;
+	TextureCreatedTick = 0;
+	SizeMoveDeferred = false;
+	SizeMoveRedraw = false;
 	TextureBuffer = NULL;
 	TextureWidth = TextureHeight = 0;
 	VsyncInterval = 16;
@@ -137,6 +137,7 @@ void tTVPBasicDrawDevice::DestroyD3DDevice() {
 void tTVPBasicDrawDevice::DestroyTexture() {
 	if(TextureBuffer && Texture) Texture->UnlockRect(0), TextureBuffer = NULL;
 	if(Texture) Texture->Release(), Texture = NULL;
+	TextureFilled = false;
 }
 //---------------------------------------------------------------------------
 void tTVPBasicDrawDevice::InvalidateAll()
@@ -300,9 +301,6 @@ HRESULT tTVPBasicDrawDevice::DecideD3DPresentParameters() {
 	D3dPP.SwapEffect = D3DSWAPEFFECT_COPY;
 	D3dPP.BackBufferFormat = D3DFMT_UNKNOWN;
 
-	// バックバッファはクライアント領域と同じサイズにする
-	// (大きいと Steam オーバーレイの座標系がずれるため。 DestRect を下限、
-	//  不正値はディスプレイモードにフォールバック)
 	tjs_int cw = 0, ch = 0;
 	RECT client = { 0, 0, 0, 0 };
 	if( TargetWindow != NULL && ::GetClientRect( TargetWindow, &client ) ) {
@@ -384,14 +382,13 @@ bool tTVPBasicDrawDevice::CreateTexture() {
 			}
 			return false;
 		}
+		TextureFilled = false;
+		TextureCreatedTick = ::timeGetTime();
 	}
 	return true;
 }
 //---------------------------------------------------------------------------
 #ifdef __HAS_STEAM_API__
-// main window 表示後にデバイスを作り直して overlay をフックさせる。
-// Show() は vsync スレッドから呼ばれるため、実際の再構築はメインスレッド
-// (連続イベント) で行う。
 class tTVPSteamOverlayHookInvoker : public tTVPContinuousEventCallbackIntf
 {
 public:
@@ -403,15 +400,11 @@ public:
 
 void tTVPBasicDrawDevice::RecreateForSteamOverlayHook()
 {
-	// 対象は main window のデバイスのみ (他は overlay を介しない)。
-	// 窓が既に壊れている場合は触らない。
 	for( size_t i = 0; i < TVPGetBasicDrawDeviceInstances().size(); i++ ) {
 		tTVPBasicDrawDevice* dev = TVPGetBasicDrawDeviceInstances()[i];
 		if( !dev->IsMainWindow || !dev->TargetWindow || !IsWindow( dev->TargetWindow ) ) continue;
 		dev->DestroyD3DDevice();
 		TVPReleaseDirect3DObjectForSteamOverlay();
-		// キャッシュ済み IDirect3D9 (init 前生成 = 未フック) を捨てたうえで
-		// 再生成させる。失敗しても Show() の自己修復で再試行される。
 		dev->EnsureDevice();
 	}
 }
@@ -608,14 +601,32 @@ void TJS_INTF_METHOD tTVPBasicDrawDevice::SetTargetWindow(HWND wnd, bool is_main
 void TJS_INTF_METHOD tTVPBasicDrawDevice::SetDestRectangle(const tTVPRect & rect)
 {
 	BackBufferDirty = true;
+	if( TVPIsWindowInSizeMove( TargetWindow ) && Direct3DDevice && Texture ) {
+		inherited::SetDestRectangle(rect);
+		SizeMoveDeferred = true;
+		SizeMoveRedraw = true;
+		Show();
+		return;
+	}
+
 	// 位置だけの変更の場合かどうかをチェックする
 	if(rect.get_width() == DestRect.get_width() && rect.get_height() == DestRect.get_height()) {
 		// 位置だけの変更だ
 		inherited::SetDestRectangle(rect);
+		if( SizeMoveDeferred ) {
+			SizeMoveDeferred = false;
+			if( Direct3DDevice && !IsBackBufferSizeExpected() ) {
+				DestroyD3DDevice();
+				try {
+					EnsureDevice();
+				} catch(...) {
+					DestroyD3DDevice();
+				}
+			}
+		}
 	} else {
 		// サイズも違う
-		// バックバッファがクライアント領域と合わない場合は作り直す
-		// (縮小時に残ると Steam オーバーレイがずれる)
+		SizeMoveDeferred = false;
 		if( rect.get_width() != (tjs_int)D3dPP.BackBufferWidth || rect.get_height() != (tjs_int)D3dPP.BackBufferHeight ) {
 			DestroyD3DDevice();
 		}
@@ -654,8 +665,6 @@ void TJS_INTF_METHOD tTVPBasicDrawDevice::Show()
 	if( GDIPresentHook && GDIPresentHook( this ) ) return;
 
 #ifdef __HAS_STEAM_API__
-	// Steam overlay のフックは main window が実際に表示されてから行う
-	// (init 直後に起動オプション画面へ出さないため)。実処理はメインスレッドへ。
 	if( TVPSteamOverlayNeedsHook && IsMainWindow &&
 		TargetWindow && IsWindowVisible( TargetWindow ) ) {
 		TVPSteamOverlayNeedsHook = false;
@@ -666,14 +675,16 @@ void TJS_INTF_METHOD tTVPBasicDrawDevice::Show()
 	if(!Texture) return;
 	if(!Direct3DDevice) return;
 
-	// Steam オーバーレイは Present hook で合成するため、静止画でも
-	// 毎フレーム Present する必要がある (閉じる過程でも必要)。
 	#ifdef __HAS_STEAM_API__
 	const bool steamOverlayPresent = TVPSteamOverlayAvailable || TVPSteamOverlayActive;
 	#else
 	const bool steamOverlayPresent = false;	// 非 Steam ビルド (従来動作)
 	#endif
-	if(!ShouldShow && !steamOverlayPresent) {
+	const bool sizing = TVPIsWindowInSizeMove( TargetWindow );
+	const bool sizeMoveRedraw = SizeMoveRedraw;
+	SizeMoveRedraw = false;
+
+	if(!ShouldShow && !steamOverlayPresent && !sizeMoveRedraw) {
 		return;
 	}
 
@@ -681,22 +692,23 @@ void TJS_INTF_METHOD tTVPBasicDrawDevice::Show()
 	const bool gameRenderedThisFrame = ShouldShow;
 	ShouldShow = false;
 
+	if( !TextureFilled && (DWORD)( ::timeGetTime() - TextureCreatedTick ) < 500 ) {
+		return;
+	}
+
 	// 静止画の強制 Present 前に Texture を再転送し、黒画面を防ぐ
-	if( steamOverlayPresent && !gameRenderedThisFrame ) {
+	if( ( steamOverlayPresent || sizeMoveRedraw ) && !gameRenderedThisFrame ) {
 		RedrawBackBufferFromTexture();
 	}
 
 	HRESULT hr = D3D_OK;
 	RECT client;
 	if( ::GetClientRect( TargetWindow, &client ) ) {
-		// 自己修復: バックバッファが「あるべきサイズ」(DecideD3DPresentParameters
-		// と同じ max(クライアント, DestRect) 式。 生のクライアント領域と比べると
-		// 永遠に一致せず毎フレーム再構築→描画凍結を起こす) と違えば作り直す
 		LONG expectW = client.right - client.left;
 		LONG expectH = client.bottom - client.top;
 		if( expectW < (LONG)DestRect.get_width()  ) expectW = (LONG)DestRect.get_width();
 		if( expectH < (LONG)DestRect.get_height() ) expectH = (LONG)DestRect.get_height();
-		if( expectW > 0 && expectH > 0 &&
+		if( !sizing && expectW > 0 && expectH > 0 &&
 			( (LONG)D3dPP.BackBufferWidth  != expectW ||
 			  (LONG)D3dPP.BackBufferHeight != expectH ) ) {
 			DestroyD3DDevice();
@@ -711,8 +723,12 @@ void TJS_INTF_METHOD tTVPBasicDrawDevice::Show()
 		drect.right  = client.right - client.left;
 		drect.bottom = client.bottom - client.top;
 
-		RECT srect = drect;
-		hr = Direct3DDevice->Present( &srect, &drect, TargetWindow, NULL );
+		if( sizing ) {
+			hr = Direct3DDevice->Present( NULL, &drect, TargetWindow, NULL );
+		} else {
+			RECT srect = drect;
+			hr = Direct3DDevice->Present( &srect, &drect, TargetWindow, NULL );
+		}
 	} else {
 		ShouldShow = true;
 	}
@@ -843,8 +859,32 @@ void TJS_INTF_METHOD tTVPBasicDrawDevice::NotifyBitmapCompleted(iTVPLayerManager
 	}
 }
 //---------------------------------------------------------------------------
-// Steam オーバーレイ対策: 強制 Present の直前に最新 Texture を
-// バックバッファへ再転送する (静止画中にバックバッファが空になるのを防ぐ)。
+void tTVPBasicDrawDevice::GetBackBufferScale( float &kx, float &ky ) const
+{
+	kx = ky = 1.0f;
+	if( !TVPIsWindowInSizeMove( TargetWindow ) ) return;
+	RECT client;
+	if( !::GetClientRect( TargetWindow, &client ) ) return;
+	LONG cw = client.right - client.left;
+	LONG ch = client.bottom - client.top;
+	if( cw <= 0 || ch <= 0 ) return;
+	if( D3dPP.BackBufferWidth == 0 || D3dPP.BackBufferHeight == 0 ) return;
+	kx = (float)D3dPP.BackBufferWidth  / (float)cw;
+	ky = (float)D3dPP.BackBufferHeight / (float)ch;
+}
+//---------------------------------------------------------------------------
+bool tTVPBasicDrawDevice::IsBackBufferSizeExpected() const
+{
+	RECT client;
+	if( !TargetWindow || !::GetClientRect( TargetWindow, &client ) ) return true;
+	LONG expectW = client.right - client.left;
+	LONG expectH = client.bottom - client.top;
+	if( expectW < (LONG)DestRect.get_width()  ) expectW = (LONG)DestRect.get_width();
+	if( expectH < (LONG)DestRect.get_height() ) expectH = (LONG)DestRect.get_height();
+	if( expectW <= 0 || expectH <= 0 ) return true;
+	return (LONG)D3dPP.BackBufferWidth == expectW && (LONG)D3dPP.BackBufferHeight == expectH;
+}
+//---------------------------------------------------------------------------
 void tTVPBasicDrawDevice::RedrawBackBufferFromTexture()
 {
 	if( !Direct3DDevice ) return;
@@ -875,6 +915,13 @@ void tTVPBasicDrawDevice::RedrawBackBufferFromTexture()
 	float sr = (float)(w - (cr * w / dw) ) / (float)TextureWidth;
 	float sb = (float)(h - (cb * h / dh) ) / (float)TextureHeight;
 
+	{
+		float kx, ky;
+		GetBackBufferScale( kx, ky );
+		dl *= kx; dr *= kx;
+		dt *= ky; db *= ky;
+	}
+
 	tVertices vertices[] =
 	{
 		{dl - 0.5f, dt - 0.5f, 1.0f, 1.0f, sl, st },
@@ -893,6 +940,10 @@ void tTVPBasicDrawDevice::RedrawBackBufferFromTexture()
 	Direct3DDevice->SetViewport(&vp);
 
 	if( SUCCEEDED( Direct3DDevice->BeginScene() ) ) {
+		if( BackBufferDirty ) {
+			Direct3DDevice->Clear( 0, NULL, D3DCLEAR_TARGET, D3DCOLOR_XRGB(0,0,0), 1.0, 0 );
+			BackBufferDirty = false;
+		}
 		Direct3DDevice->SetTexture(0, Texture);
 		Direct3DDevice->SetFVF( D3DFVF_XYZRHW|D3DFVF_TEX1 );
 		Direct3DDevice->DrawPrimitiveUP( D3DPT_TRIANGLESTRIP, 2, vertices, sizeof(tVertices) );
@@ -910,6 +961,7 @@ void TJS_INTF_METHOD tTVPBasicDrawDevice::EndBitmapCompletion(iTVPLayerManager *
 	if(!TextureBuffer) return;
 	Texture->UnlockRect(0);
 	TextureBuffer = NULL;
+	TextureFilled = true;
 
 
 	//- build vertex list
@@ -940,6 +992,12 @@ void TJS_INTF_METHOD tTVPBasicDrawDevice::EndBitmapCompletion(iTVPLayerManager *
 	float st = (float)(ct * h / dh ) / (float)TextureHeight;
 	float sr = (float)(w - (cr * w / dw) ) / (float)TextureWidth;
 	float sb = (float)(h - (cb * h / dh) ) / (float)TextureHeight;
+	{
+		float kx, ky;
+		GetBackBufferScale( kx, ky );
+		dl *= kx; dr *= kx;
+		dt *= ky; db *= ky;
+	}
 
 	tVertices vertices[] =
 	{

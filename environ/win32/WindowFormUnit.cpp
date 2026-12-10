@@ -7,7 +7,11 @@
 #include <dbt.h> // for WM_DEVICECHANGE
 
 #include <algorithm>
+#include <mmsystem.h>
 #include "WindowFormUnit.h"
+#include "UserEvent.h"
+
+static HWND TVPSizeMoveWindow = NULL;
 #include "WindowImpl.h"
 #include "EventIntf.h"
 #include "ComplexRect.h"
@@ -186,6 +190,8 @@ TTVPWindowForm::TTVPWindowForm( tTVPApplication* app, tTJSNI_Window* ni, tTJSNI_
 	LastMouseDownX(0), LastMouseDownY(0),
 	HintTimer(NULL), HintDelay(TVP_TOOLTIP_SHOW_DELAY), LastHintSender(NULL),
 	FullScreenDestRect(0,0,0,0) {
+	InSizeMoveLoop = false;
+	InMenuLoop = false;
 	HWND hParent = NULL;
 	if( parent ) hParent = parent->GetSurfaceWindowHandle();
 	CreateWnd( L"TVPMainWindow", Application->GetTitle(), 10, 10, hParent );
@@ -251,6 +257,15 @@ TTVPWindowForm::TTVPWindowForm( tTVPApplication* app, tTJSNI_Window* ni, tTJSNI_
 	DisplayRotate = -1;
 }
 TTVPWindowForm::~TTVPWindowForm() {
+	if( InSizeMoveLoop ) {
+		InSizeMoveLoop = false;
+		if( TVPSizeMoveWindow == GetHandle() ) TVPSizeMoveWindow = NULL;
+		EndModalLoopPump();
+	}
+	if( InMenuLoop ) {
+		InMenuLoop = false;
+		EndModalLoopPump();
+	}
 	if( HintTimer ) {
 		delete HintTimer;
 		HintTimer = NULL;
@@ -759,8 +774,6 @@ void TTVPWindowForm::SetFullScreenMode( bool b ) {
 			if(TVPFullScreenedWindow == this) return;
 			if(TVPFullScreenedWindow) TVPFullScreenedWindow->SetFullScreenMode(false);
 
-			// save position and size
-			// GetWindowRect() is the maximized rect (eg. -8,-8); use the restore rect
 			WINDOWPLACEMENT wp = { sizeof(WINDOWPLACEMENT) };
 			::GetWindowPlacement( GetHandle(), &wp );
 			if( wp.showCmd == SW_SHOWMAXIMIZED ) {
@@ -852,9 +865,6 @@ void TTVPWindowForm::SetFullScreenMode( bool b ) {
 
 			SetZoom(ZoomNumer, ZoomDenom);  // reset zoom factor
 
-			// set BorderStyle
-			// OrgStyle keeps WS_MAXIMIZE if fullscreen was entered maximized;
-			// writing it back makes DWM draw a maximized caption frame
 			SetWindowLong(GetHandle(), GWL_STYLE, OrgStyle & ~WS_MAXIMIZE);
 			SetWindowLong(GetHandle(), GWL_EXSTYLE, OrgExStyle);
 			::ShowWindow( GetHandle(), SW_RESTORE );
@@ -1801,15 +1811,14 @@ void TTVPWindowForm::OnApplicationActivateChange( bool activated, DWORD thread_i
 
 
 void TTVPWindowForm::OnMove( int x, int y ) {
+	NotifyModalLoopWindowMoved();
 	if(TJSNativeInstance) {
 		TJSNativeInstance->WindowMoved();
 	}
 }
 void TTVPWindowForm::OnResize( UINT_PTR state, int w, int h ) {
+	NotifyModalLoopWindowMoved();
 	if( state == SIZE_MINIMIZED || state == SIZE_MAXSHOW || state == SIZE_MAXHIDE ) return;
-	// state == SIZE_RESTORED, SIZE_MAXIMIZED, 
-	// on resize
-	// a shrinking window may not get WM_PAINT, so don't rely on OnPaint alone
 	SetDrawDeviceDestRect();
 	if(TJSNativeInstance) {
 		// here specifies TVP_EPT_REMOVE_POST, to remove redundant onResize events.
@@ -1886,9 +1895,126 @@ void TTVPWindowForm::OnNonClientMouseDown( int button, UINT_PTR hittest, int x, 
 }
 void TTVPWindowForm::OnEnterMenuLoop( bool entered ) {
 	SetForceMouseCursorVisible(true);
+	if( !InMenuLoop ) {
+		InMenuLoop = true;
+		BeginModalLoopPump();
+	}
 }
 void TTVPWindowForm::OnExitMenuLoop( bool isShortcutMenu ) {
 	SetForceMouseCursorVisible(false);
+	if( InMenuLoop ) {
+		InMenuLoop = false;
+		EndModalLoopPump();
+	}
+}
+//---------------------------------------------------------------------------
+//---------------------------------------------------------------------------
+bool TVPIsWindowInSizeMove( HWND wnd ) {
+	return wnd != NULL && wnd == TVPSizeMoveWindow;
+}
+static volatile LONG TVPModalLoopPumpPending = 0;
+static volatile LONG TVPModalLoopWindowMoved = 0;
+static volatile LONG TVPModalLoopHoldUntil = 0;
+static volatile LONG TVPModalLoopIgnoreMove = 0;
+static HWND TVPModalLoopPumpWindow = NULL;
+static UINT TVPModalLoopPumpTimer = 0;
+static int TVPModalLoopPumpCount = 0;
+static void CALLBACK TVPModalLoopPumpProc( UINT, UINT, DWORD_PTR, DWORD_PTR, DWORD_PTR ) {
+	HWND wnd = TVPModalLoopPumpWindow;
+	if( wnd == NULL ) return;
+	if( TVPModalLoopPumpPending == 2 ) {
+		if( ( TVPModalLoopWindowMoved == 0 || TVPModalLoopIgnoreMove != 0 ) &&
+			(LONG)( ::timeGetTime() - (DWORD)TVPModalLoopHoldUntil ) < 0 ) return;
+		::InterlockedCompareExchange( &TVPModalLoopPumpPending, 0, 2 );
+	}
+	if( ::InterlockedCompareExchange( &TVPModalLoopPumpPending, 1, 0 ) == 0 ) {
+		if( !::PostMessage( wnd, TVP_EV_MODAL_LOOP_PUMP, 0, 0 ) ) {
+			::InterlockedExchange( &TVPModalLoopPumpPending, 0 );
+		}
+	}
+}
+static DWORD TVPGetModalLoopFrameInterval() {
+	static bool inited = false;
+	static DWORD interval = 0;
+	if( !inited ) {
+		inited = true;
+		tTJSVariant val;
+		if( TVPGetCommandLine( TJS_W("-sizemovefps"), &val ) ) {
+			tjs_int fps = (tjs_int)val;
+			if( fps <= 0 ) interval = 0;
+			else interval = 1000 / ( fps > 1000 ? 1000 : fps );
+		}
+	}
+	return interval;
+}
+void TTVPWindowForm::NotifyModalLoopWindowMoved() {
+	if( TVPModalLoopPumpCount > 0 ) {
+		ModalLoopLastMoveTick = ::timeGetTime();
+		ModalLoopMoved = true;
+		::InterlockedExchange( &TVPModalLoopWindowMoved, 1 );
+	}
+}
+void TTVPWindowForm::BeginModalLoopPump() {
+	ModalLoopMoved = false;
+	ModalLoopLastMoveTick = 0;
+	if( TVPModalLoopPumpCount++ == 0 ) {
+		TVPModalLoopPumpWindow = GetHandle();
+		::InterlockedExchange( &TVPModalLoopWindowMoved, 0 );
+		::InterlockedExchange( &TVPModalLoopPumpPending, 0 );
+		if( TVPSystemControl ) TVPSystemControl->SetModalLoopPumping( true );
+		TVPModalLoopPumpTimer = ::timeSetEvent( 1, 1, TVPModalLoopPumpProc, 0, TIME_PERIODIC|TIME_KILL_SYNCHRONOUS );
+	}
+}
+void TTVPWindowForm::EndModalLoopPump() {
+	if( TVPModalLoopPumpCount > 0 && --TVPModalLoopPumpCount == 0 ) {
+		if( TVPModalLoopPumpTimer ) ::timeKillEvent( TVPModalLoopPumpTimer );
+		TVPModalLoopPumpTimer = 0;
+		TVPModalLoopPumpWindow = NULL;
+		if( TVPSystemControl ) {
+			TVPSystemControl->SetModalLoopPumping( false );
+			TVPSystemControl->InvokeEvents();
+		}
+	}
+}
+void TTVPWindowForm::OnModalLoopPump() {
+	DWORD start = ::timeGetTime();
+	if( TVPModalLoopPumpCount > 0 && TVPSystemControl ) {
+		TVPSystemControl->ModalLoopIdle();
+	}
+	DWORD end = ::timeGetTime();
+	DWORD hold = end + 1;
+	if( ModalLoopMoved && (DWORD)( end - ModalLoopLastMoveTick ) < 150 ) {
+		DWORD wait = end - start;
+		if( wait < 4 ) wait = 4;
+		if( wait > 50 ) wait = 50;
+		hold = end + wait;
+	}
+	::InterlockedExchange( &TVPModalLoopWindowMoved, 0 );
+	DWORD interval = TVPGetModalLoopFrameInterval();
+	LONG ignoreMove = 0;
+	if( interval != 0 && ModalLoopMoved && (LONG)( start + interval - hold ) > 0 ) {
+		hold = start + interval;
+		ignoreMove = 1;
+	}
+	::InterlockedExchange( &TVPModalLoopIgnoreMove, ignoreMove );
+	::InterlockedExchange( &TVPModalLoopHoldUntil, (LONG)hold );
+	::InterlockedExchange( &TVPModalLoopPumpPending, 2 );
+}
+void TTVPWindowForm::OnEnterSizeMove() {
+	if( !InSizeMoveLoop ) {
+		InSizeMoveLoop = true;
+		TVPSizeMoveWindow = GetHandle();
+		BeginModalLoopPump();
+	}
+}
+void TTVPWindowForm::OnExitSizeMove() {
+	if( InSizeMoveLoop ) {
+		InSizeMoveLoop = false;
+		if( TVPSizeMoveWindow == GetHandle() ) TVPSizeMoveWindow = NULL;
+		EndModalLoopPump();
+		LastSentDrawDeviceDestRect = tTVPRect( 0, 0, 0, 0 );
+		SetDrawDeviceDestRect();
+	}
 }
 void TTVPWindowForm::OnMouseEnter() {
 	// mouse entered in client area

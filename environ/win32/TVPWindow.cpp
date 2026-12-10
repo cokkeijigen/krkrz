@@ -338,6 +338,15 @@ LRESULT WINAPI tTVPWindow::Proc( HWND hWnd, UINT msg, WPARAM wParam, LPARAM lPar
 	case WM_EXITMENULOOP:
 		OnExitMenuLoop( wParam != 0 );
 		break;
+	case WM_ENTERSIZEMOVE:
+		OnEnterSizeMove();
+		break;
+	case WM_EXITSIZEMOVE:
+		OnExitSizeMove();
+		break;
+	case TVP_EV_MODAL_LOOP_PUMP:
+		OnModalLoopPump();
+		return 0;
 	case WM_DEVICECHANGE:
 		OnDeviceChange( wParam, reinterpret_cast<void*>(lParam) );
 		break;

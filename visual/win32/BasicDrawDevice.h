@@ -33,6 +33,11 @@ protected:
 
 	bool ShouldShow; //!< show で実際に画面に画像を転送すべきか
 
+	bool TextureFilled;
+	DWORD TextureCreatedTick;
+	bool SizeMoveDeferred;
+	bool SizeMoveRedraw;
+
 	tjs_uint VsyncInterval;
 
 public:
@@ -45,9 +50,9 @@ protected:
 
 	void InvalidateAll();
 
-	// Steam オーバーレイ対応: Texture の内容をバックバッファへ再転送する。
-	// (Show() で「ゲームが再描画していないフレーム」を強制 Present する直前に使う)
 	void RedrawBackBufferFromTexture();
+	void GetBackBufferScale( float &kx, float &ky ) const;
+	bool IsBackBufferSizeExpected() const;
 
 	UINT GetMonitorNumber( HWND window );
 
@@ -71,8 +76,6 @@ public:
 	void SetToRecreateDrawer() { DestroyD3DDevice(); }
 
 #ifdef __HAS_STEAM_API__
-	// SteamAPI_Init 後に既存デバイスを作り直す (overlay の D3D フックは
-	// init 以後に生成されたデバイスしか wrap しないため)。
 	static void RecreateForSteamOverlayHook();
 	// オーバーレイの開閉に合わせてビデオ子ウィンドウを隠す/戻す。
 	static void SteamSetMovieWindowsVisible( bool visible );

@@ -68,6 +68,7 @@ void tTVPSystemControl::InvokeEvents() {
 	CallDeliverAllEventsOnIdle();
 }
 void tTVPSystemControl::CallDeliverAllEventsOnIdle() {
+	if( ModalLoopPumping ) return;
 	Application->PostMessageToMainWindow( TVP_EV_DELIVER_EVENTS_DUMMY, 0, 0 );
 }
 
@@ -114,8 +115,6 @@ bool tTVPSystemControl::ApplicationIdle() {
 }
 
 void tTVPSystemControl::DeliverEvents() {
-	// WM_TIMER はメッセージ ポンプ中 (同期読み込みやモーダル表示など) に再入
-	// しうる。イベントの二重配信を禁止してスクリプト例外を防ぐ。
 	if( DeliveringEvents ) return;
 	DeliveringEvents = true;
 
@@ -173,7 +172,7 @@ void tTVPSystemControl::SystemWatchTimerTimer() {
 	}
 
 	// check status and deliver events
-	DeliverEvents();
+	if( !ModalLoopPumping ) DeliverEvents();
 
 	// call TickBeat
 	tjs_int count = TVPGetWindowCount();

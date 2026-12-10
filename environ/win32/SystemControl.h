@@ -51,6 +51,10 @@ public:
 
 	bool ApplicationIdle();
 
+	void ModalLoopIdle() { DeliverEvents(); }
+	void SetModalLoopPumping( bool b ) { ModalLoopPumping = b; }
+	bool ModalLoopPumping = false;
+
 private:
 	void DeliverEvents();
 	void SystemWatchTimerTimer();
