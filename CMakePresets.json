@@ -6,7 +6,10 @@
       "hidden": true,
       "generator": "Ninja",
       "binaryDir": "${sourceDir}/.build/${presetName}",
-      "installDir": "${sourceDir}/.build/install/${presetName}"
+      "installDir": "${sourceDir}/.build/install/${presetName}",
+      "cacheVariables": {
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON"
+      }
     },
     {
       "name": "base-windows-msvc",
